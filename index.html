@@ -45,7 +45,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
   </div></div>
   <button id="open-p" class="txt">Ouvrir un projet</button>
   <button id="inst" hidden>Installer l'app</button>
-  <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-proj" accept=".json" hidden><input type="file" id="f-mat" accept="video/*,.mp4,.mov,.m4v,.webm" multiple hidden><input type="file" id="f-min" accept=".json" hidden>
+  <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-duo" accept="video/*" hidden><input type="file" id="f-proj" accept=".json" hidden><input type="file" id="f-mat" accept="video/*,.mp4,.mov,.m4v,.webm" multiple hidden><input type="file" id="f-min" accept=".json" hidden>
 </header>
 
 <style>
@@ -57,19 +57,19 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
   <section id="drop"><h2>Importez une séquence de match</h2>
     <p>Relance repère les joueurs, reconnaît les deux équipes, suit le ballon et calcule possession, touches, zones et déplacements.</p>
     <div class="row wrap"><button class="go" id="imp2">Choisir une vidéo</button><button id="st-mat">Ouvrir un projet de match</button><button id="demo" class="txt">Voir un exemple</button><button id="open-p2" class="txt">Ouvrir un projet</button></div>
-    <p class="dim sm">MP4, MOV ou WebM, ou déposez le fichier ici. La vidéo reste sur votre ordinateur : l'analyse se fait dans l'application.</p>
+    <p class="dim sm">MP4, MOV ou WebM, ou déposez le fichier ici. L'analyse se fait sur votre ordinateur et la vidéo y reste, sauf si vous choisissez votre propre serveur.</p>
     <p class="sm" id="start-msg" role="status" style="color:var(--ball);margin-top:8px"></p>
   </section></main>
 
 <style>
 #seq{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 350px;min-height:0}
 #left{display:flex;flex-direction:column;min-height:0;min-width:0}
-#duo{flex:1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:2px;min-height:160px;background:var(--line)}#duo[data-m=v]{grid-template-columns:minmax(0,1fr)}#duo[data-m="3"]{grid-template-columns:minmax(0,1fr)}#duo[data-m=v] #sc,#duo[data-m="3"] #stage{display:none}#sc{position:relative;background:#151814;overflow:hidden;touch-action:none}#c3{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#duo{flex:1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:2px;min-height:160px;background:var(--line)}#duo[data-m=v]{grid-template-columns:minmax(0,1fr)}#duo[data-m="3"]{grid-template-columns:minmax(0,1fr)}#duo.pano{grid-template-columns:minmax(0,1fr)}#duo.pano[data-m=d]{grid-template-rows:minmax(150px,1fr) minmax(0,1.25fr)}#vue{position:absolute;right:12px;top:12px;z-index:2}#duo[data-m=v] #sc,#duo[data-m="3"] #stage{display:none}#sc{position:relative;background:#151814;overflow:hidden;touch-action:none}#c3{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 #sc-top{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap}#sc-top select{width:auto;max-width:170px;padding:5px 8px;background:#0e0f0dd9}#sc-inf{position:absolute;left:10px;bottom:10px;background:#0e0f0dd9;border-radius:7px;padding:6px 10px}#sc-inf:empty{display:none}#sc-no{position:absolute;inset:auto 0 0 0;margin:auto;width:min(330px,88%);bottom:22%;background:var(--pan);border-radius:10px;padding:16px;display:grid;gap:10px}
 #live{display:grid;grid-template-columns:1.25fr .8fr .95fr 1.25fr 1.5fr;gap:1px;background:var(--line);border-top:1px solid var(--line);flex:none}#live>div{background:var(--pan);padding:7px 12px;display:grid;gap:3px;align-content:start}#live b{font:600 21px/1.15 "Barlow Semi Condensed",Barlow,sans-serif}#live .poss{height:9px;border-radius:3px}#live .poss span{padding:0;min-width:0}
 #act{position:absolute;left:12px;bottom:12px;background:#0e0f0de0;border-radius:8px;padding:6px 14px;font:600 24px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;pointer-events:none}#act:empty{display:none}
 #stage{position:relative;background:#0e0f0d;overflow:hidden;min-height:160px;touch-action:none}#stage canvas{position:absolute;inset:0;width:100%;height:100%}
-#vid,#vid2{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+#vid,#vid2,#vid3{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
 #hint{position:absolute;left:12px;top:12px;background:#0e0f0dd9;border-radius:7px;padding:7px 12px;max-width:min(560px,80%)}#hint:empty{display:none}
 #zoomer{position:absolute;right:12px;bottom:12px;display:flex;gap:4px}#zoomer button{padding:5px 11px}
 #trans{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--pan);border-top:1px solid var(--line);flex-wrap:wrap}#trans .num{font-size:17px;margin:0 8px;min-width:108px}
@@ -81,7 +81,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 </style>
 <main id="seq" hidden>
   <div id="left">
-    <div id="duo" data-m="d"><div id="stage"><video id="vid" playsinline preload="auto"></video><video id="vid2" muted playsinline preload="auto"></video><canvas id="cv"></canvas><div id="hint" class="sm"></div>
+    <div id="duo" data-m="d"><div id="stage"><video id="vid" playsinline preload="auto"></video><video id="vid2" muted playsinline preload="auto"></video><video id="vid3" muted playsinline preload="auto"></video><canvas id="cv"></canvas><div class="seg" id="vue" hidden><button data-v="a" aria-pressed="true">Panorama</button><button data-v="b" aria-pressed="false">Suivi du ballon</button></div><div id="hint" class="sm"></div>
       <div id="act" aria-live="off"></div>
       <div id="zoomer"><button id="z-auto" aria-pressed="false" title="Recadre l'image sur le ballon ou le joueur sélectionné">Cadrage auto</button><button id="z-out" aria-label="Dézoomer">−</button><button id="z-1">100 %</button><button id="z-in" aria-label="Zoomer">+</button></div></div>
       <div id="sc"><canvas id="c3" aria-label="Terrain virtuel en 3D"></canvas><div id="sc-top"><select id="ang" aria-label="Angle de vue"></select><select id="fol" aria-label="Suivi de la caméra virtuelle"><option value="fixe">Plan fixe</option><option value="ballon">Suit le ballon</option><option value="joueur">Suit le joueur</option></select></div><div id="sc-inf" class="sm num"></div>
@@ -107,7 +107,10 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <section class="pane" id="p-an">
       <div id="an-set" style="display:grid;gap:12px"><h2>Analyser la séquence</h2>
         <div class="two"><label class="lab sm">Début<input id="r-a" inputmode="numeric"></label><label class="lab sm">Fin<input id="r-b" inputmode="numeric"></label></div>
-        <label class="lab sm">Qualité<select id="q"><option value="auto">Équilibrée, conseillée</option><option value="precise">Précise, deux fois plus longue</option><option value="fast">Rapide, pour un premier aperçu</option></select></label>
+        <label class="lab sm">Type de vidéo<select id="ty"><option value="tv">Caméra TV, plusieurs plans</option><option value="suivi">Caméra qui suit le ballon</option><option value="fixe">Plan large fixe</option><option value="pano">Panoramique, tout le terrain</option></select><span class="dim" id="ty-i"></span></label>
+        <label class="lab sm">Terrain<select id="fo"><option value="11">Football à 11</option><option value="8">Football à 8</option></select></label>
+        <div class="lab sm"><label class="lab sm">Calcul<select id="ou"><option value="s">Sur mon serveur, rapide</option><option value="m">Sur cet ordinateur</option></select></label><span class="dim" id="ou-i"></span><button class="txt sm" id="cle" style="justify-self:start">Réglages du serveur</button></div>
+        <label class="lab sm" id="ql">Qualité<select id="q"><option value="auto">Équilibrée, conseillée</option><option value="precise">Précise, deux fois plus longue</option><option value="fast">Rapide, pour un premier aperçu</option></select></label>
         <label class="lab sm">Images analysées par seconde<select id="fps"><option value="5">5, plus rapide</option><option value="8" selected>8, conseillé</option><option value="12">12, meilleur suivi du ballon</option></select></label>
         <button class="go" id="run">Lancer l'analyse</button></div>
       <div id="an-run" hidden style="display:grid;gap:10px"><h2 id="run-t">Préparation</h2><div id="prog"><i></i></div><p class="sm dim" id="run-d"></p><button id="stop">Arrêter et garder ce qui est analysé</button></div>
@@ -134,11 +137,12 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 <style>#mini{width:100%;display:block;border-radius:8px}#mini circle.lm{cursor:pointer}</style>
     <section class="pane" id="p-te" hidden>
       <h2>Caler le terrain</h2>
-      <p class="sm dim">Nécessaire pour la 3D, les zones, les distances et les actions. Si le calage automatique échoue, choisissez un repère sur le schéma, puis cliquez au même endroit sur la vidéo : quatre repères bien écartés suffisent.</p>
+      <p class="sm dim" id="te-h">Nécessaire pour la 3D, les zones, les distances et les actions. Si le calage automatique échoue, choisissez un repère sur le schéma, puis cliquez au même endroit sur la vidéo : quatre repères bien écartés suffisent.</p>
       <svg id="mini" viewBox="-4 -4 113 76"></svg>
-      <div class="row wrap"><button id="te-auto" class="go">Caler automatiquement</button><button id="te-flip" title="Échange la gauche et la droite du terrain">Inverser le sens</button></div><p id="te-now" class="sm" role="status"></p>
-      <div class="row wrap"><button id="te-del">Effacer les repères de cette image</button><label class="row sm"><input type="checkbox" id="te-show" checked> Afficher les lignes</label><label class="row sm" title="À décocher si d'autres tracés brouillent le terrain"><input type="checkbox" id="te-snap" checked> Coller aux lignes blanches</label></div>
-      <div class="two"><label class="lab sm">Longueur (m)<input id="pl" type="number" min="80" max="125" step="0.5"></label><label class="lab sm">Largeur (m)<input id="pw" type="number" min="45" max="90" step="0.5"></label></div>
+      <div class="row wrap"><button id="te-auto" class="go">Caler automatiquement</button><button id="te-flip" title="Échange la gauche et la droite du terrain">Inverser le sens</button></div><button id="te-ok" class="go" hidden>Utiliser ce calage</button><p id="te-now" class="sm" role="status"></p>
+      <div class="row wrap"><button id="te-del">Effacer les repères de cette image</button><label class="row sm"><input type="checkbox" id="te-show" checked> Afficher les lignes</label><label class="row sm" id="te-sn" title="À décocher si d'autres tracés brouillent le terrain"><input type="checkbox" id="te-snap" checked> Coller aux lignes blanches</label></div>
+      <div class="two"><label class="lab sm">Longueur (m)<input id="pl" type="number" min="35" max="125" step="0.5"></label><label class="lab sm">Largeur (m)<input id="pw" type="number" min="22" max="90" step="0.5"></label></div>
+      <button id="te-re" hidden style="justify-self:start">Refaire le suivi avec ce calage</button>
       <div id="te-list" class="sm" style="display:grid;gap:6px"></div>
     </section>
   </aside>
@@ -183,6 +187,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--act);color:#161814;border-radius:8px;padding:10px 16px;z-index:60;max-width:90vw}#toast:empty{display:none}
 </style>
 <div id="dlg" hidden><div role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div>
+
 
 <script>
 // Le service worker garde l'application en mémoire (hors connexion) et autorise le calcul sur plusieurs cœurs.

@@ -1,7 +1,7 @@
 // Vision : détection des joueurs et du ballon, lignes du terrain, mouvement de caméra.
 // Toutes les coordonnées renvoyées sont en pixels d'une image ramenée à 1280 de large.
 import * as ort from './ort.mjs';
-const W = 1280;
+let W = 1280, fixed = false;
 let sess, mode, ep, prev = null, cv, cx, cd, cdx, cropH = 0, lastPs = [];
 
 onmessage = async e => {
@@ -9,7 +9,7 @@ onmessage = async e => {
   try {
     if (m.type === 'init') await init(m);
     else if (m.type === 'reset') { prev = null; cropH = 0; lastPs = []; }
-    else if (m.type === 'frame') { const r = await frame(m.bmp, m.skip); r.type = 'frame'; r.i = m.i; postMessage(r, [r.lines.buffer]); }
+    else if (m.type === 'frame') { if (m.W && m.W !== W) { W = m.W; cv = null; prev = null; cropH = 0; lastPs = []; } fixed = !!m.fixed; const r = await frame(m.bmp, m.skip); r.type = 'frame'; r.i = m.i; postMessage(r, [r.lines.buffer]); }
   } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
 };
 
@@ -43,13 +43,12 @@ async function frame(bmp, skip) {
   const g = grass(im, H);
   const luma = new Float32Array(W * H); for (let i = 0, j = 0; i < luma.length; i++, j += 4) luma[i] = .3 * im[j] + .59 * im[j + 1] + .11 * im[j + 2];
   // la détection part en premier ; le mouvement de caméra se calcule pendant que la carte graphique travaille
-  let run = skip ? null : detect(bmp, H, im, g.hull); const mv = motion(luma, H); if (skip && mv.cut) { skip = false; run = detect(bmp, H, im, g.hull); } const det = skip ? [] : await run;
-  bmp.close();
+  let run = skip ? null : detect(bmp, H, im, g.hull); const mv = fixed ? still(H) : motion(luma, H); if (skip && mv.cut) { skip = false; run = detect(bmp, H, im, g.hull); } const det = skip ? [] : await run;
   let ps = det.filter(d => d[5] === 0), yb = det.filter(d => d[5] === 1);
   if (skip) ps = mv.cut ? [] : lastPs.map(b => { const M = mv.M, x = b[0] + b[2] / 2, y = b[1] + b[3], w = M[6] * x + M[7] * y + M[8]; return [(M[0] * x + M[1] * y + M[2]) / w - b[2] / 2, (M[3] * x + M[4] * y + M[5]) / w - b[3], b[2], b[3], .3, 0]; });
   ps = ps.filter(b => b[3] > 9 && b[3] < H * .7 && b[3] / b[2] > .8 && inHull(g.hull, b[0] + b[2] / 2, b[1] + b[3] - 2));
   lastPs = ps; prev.ps = ps; const hm = heights(ps, H);
-  const persons = skip ? [] : ps.map(b => [...b.slice(0, 5).map(v => Math.round(v * 100) / 100), ...jersey(im, g, b, H)]);
+  const persons = skip ? [] : ps.map(b => [...b.slice(0, 5).map(v => Math.round(v * 100) / 100), ...jersey(im, g, b, H), ...details(bmp, b)]); bmp.close();
   const balls = ballCandidates(im, luma, g, ps, yb, hm, H);
   const lines = linePoints(luma, g, ps, H);
   return { skip: !!skip, persons, balls, lines, M: mv.M, cut: mv.cut, H, ms: performance.now() - t0 };
@@ -57,7 +56,7 @@ async function frame(bmp, skip) {
 
 async function detect(bmp, H, im, hull) {
   // seule la bande qui contient la pelouse, avec une marge pour les joueurs du fond, est analysée
-  const dw = mode === 'fast' ? 960 : 1280, r = dw / W; let y0 = 0; if (hull) { const t = Math.min(...hull.map(q => q[1])); y0 = Math.max(0, Math.floor(t - H * .12)); }
+  const dw = mode === 'fast' ? W * .75 : W, r = dw / W; let y0 = 0; if (hull) { const t = Math.min(...hull.map(q => q[1])); y0 = Math.max(0, Math.floor(t - H * .12)); }
   const full = Math.ceil(H * r / 32) * 32, need = Math.min(full, Math.ceil((H - y0) * r / 32) * 32); if (need > cropH || need < cropH - 128) cropH = Math.min(full, need + (need < full ? 32 : 0)); const dh = cropH; y0 = Math.max(0, Math.min(y0, Math.ceil(H - dh / r)));
   if (!cd || cd.width !== dw || cd.height !== dh) { cd = new OffscreenCanvas(dw, dh); cdx = cd.getContext('2d', { willReadFrequently: true }); cdx.imageSmoothingQuality = 'medium'; }
   cdx.fillStyle = 'rgb(114,114,114)'; cdx.fillRect(0, 0, dw, dh); if (dw !== W) cdx.drawImage(bmp, 0, -y0 * r, dw, H * r); else cdx.putImageData(new ImageData(im.subarray(y0 * W * 4, Math.min(H, y0 + dh) * W * 4), W), 0, 0);
@@ -122,6 +121,16 @@ function heights(ps, H) {
   let n = 0, sx = 0, sy = 0, xx = 0, xy = 0; for (const p of ps) { const y = p[1] + p[3]; n++; sx += y; sy += p[3]; xx += y * y; xy += y * p[3]; }
   const k = Math.max(0, (n * xy - sx * sy) / (n * xx - sx * sx || 1)), b = (sy - k * sx) / n, m = sy / n;
   return y => Math.min(m * 2, Math.max(m * .45, k * y + b));
+}
+
+// Couleurs qui distinguent deux coéquipiers quand ils se croisent : cheveux, haut et bas du maillot, short, haut et bas des chaussettes, chaussures. Ni visage, ni peau.
+const DETAILS = [[0, .06], [.18, .30], [.30, .45], [.48, .62], [.70, .79], [.79, .88], [.92, 1]]; let dc = null, dx = null;
+function details(bmp, b) {
+  const sc = bmp.width / W; if (b[3] * sc < 24) return []; if (!dc) { dc = new OffscreenCanvas(36, 90); dx = dc.getContext('2d', { willReadFrequently: true }); dx.imageSmoothingQuality = 'high'; }
+  dx.fillStyle = '#000'; dx.fillRect(0, 0, 36, 90); dx.drawImage(bmp, b[0] * sc, b[1] * sc, b[2] * sc, b[3] * sc, 0, 0, 36, 90); const d = dx.getImageData(0, 0, 36, 90).data, L = Array(3240); for (let i = 0; i < 3240; i++) L[i] = lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+  const med = v => v.sort((a, b) => a - b)[v.length >> 1], e = []; for (let y = 9; y < 81; y++) for (const x of [0, 1, 34, 35]) e.push(L[y * 36 + x]); const f = [0, 1, 2].map(k => med(e.map(q => q[k]))), o = [];
+  for (const [a, c] of DETAILS) { const z = [], y0 = Math.floor(a * 90); for (let y = y0; y < Math.max(y0 + 1, Math.floor(c * 90)); y++) for (let x = 5; x < 31; x++) { const q = L[y * 36 + x]; if (((q[0] - f[0]) * .6) ** 2 + (q[1] - f[1]) ** 2 + (q[2] - f[2]) ** 2 > 196) z.push(q); } for (let k = 0; k < 3; k++) o.push(z.length > 4 ? Math.round(med(z.map(q => q[k]))) : null); }
+  return o;
 }
 
 // Couleur moyenne du maillot et du short, hors pelouse, en CIE Lab
@@ -218,6 +227,7 @@ function pyr(L, H) {
   return p;
 }
 const bil = (I, x, y) => { if (x < 0 || y < 0 || x >= I.w - 1 || y >= I.h - 1) return NaN; const a = x | 0, b = y | 0, u = x - a, v = y - b, i = b * I.w + a, q = I.a; return (q[i] * (1 - u) + q[i + 1] * u) * (1 - v) + (q[i + I.w] * (1 - u) + q[i + I.w + 1] * u) * v; };
+function still(H) { prev = { P: null, ps: [], H }; return { M: [1, 0, 0, 0, 1, 0, 0, 0, 1], cut: false }; }
 function motion(L, H) {
   const P = pyr(L, H), old = prev; prev = { P, ps: [], H }; const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   if (!old || old.H !== H) return { M: I3, cut: !!old };

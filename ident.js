@@ -7,11 +7,11 @@ const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x
 const dirOf = (P, t) => P.teams[t].dir ?? (t ? -1 : 1);
 
 // taille et place moyenne dans l'équipe, d'après le terrain calé
-export function geometry(P, R, W, Hh) {
+export function geometry(P, R, W, Hh, M) {
   const out = {}, main = P.players.filter(p => p.team < 2 && p.name !== 'Gardien'), rel = {}; for (const p of P.players) { out[p.id] = { h: null, r: null }; rel[p.id] = []; }
   const ps = R.Hs.map(H => H && K.pose(H, W, Hh));
-  for (const p of P.players) { const o = R.pos.get(p.id), v = []; if (!o) continue; for (let i = 0; i < P.n; i++) { const b = o.b[i], q = ps[i]; if (!b || o.k[i] !== 1 || !q || b[1] < 2 || b[1] + b[3] > Hh - 2) continue; const [X, Y] = C.ap(R.Hs[i], b[0] + b[2] / 2, b[1] + b[3]); let lo = 0, hi = 3; for (let k = 0; k < 14; k++) { const z = (lo + hi) / 2; K.p3(q.P, X, Y, z)[1] > b[1] ? lo = z : hi = z; } if (lo > .8 && lo < 2.9) v.push(lo); } if (v.length > 8) out[p.id].h = [.5, .75, .9].map(q => +pct(v, q).toFixed(3)); }
-  for (let i = 0; i < P.n; i += 2) for (const t of [0, 1]) { const f = main.filter(p => p.team === t).map(p => [p, R.field.get(p.id)?.[i]]).filter(q => q[1]); if (f.length < 7) continue; const mx = med(f.map(q => q[1][0])), my = med(f.map(q => q[1][1])), d = dirOf(P, t); for (const [p, q] of f) rel[p.id].push([(q[0] - mx) * d, (q[1] - my) * d]); }
+  for (const p of P.players) { const o = R.pos.get(p.id), v = []; if (!o) continue; for (let i = 0; i < P.n; i++) { const b = o.b[i], q = ps[i]; if (!b || o.k[i] !== 1 || !q || b[1] < 2 || b[1] + b[3] > Hh - 2) continue; const [X, Y] = C.ap(R.Hs[i], b[0] + b[2] / 2, b[1] + b[3]); let lo = 0, hi = 3; for (let k = 0; k < 14; k++) { const z = (lo + hi) / 2; (q.P ? K.p3(q.P, X, Y, z) : q.proj(X, Y, z))[1] > b[1] ? lo = z : hi = z; } if (lo > .8 && lo < 2.9) v.push(lo); } if (v.length > 8) out[p.id].h = [.5, .75, .9].map(q => +pct(v, q).toFixed(3)); }
+  for (let i = 0; i < P.n; i += 2) for (const t of [0, 1]) { const f = main.filter(p => p.team === t).map(p => [p, R.field.get(p.id)?.[i]]).filter(q => q[1]); if (f.length < (M.fmt === 8 ? 5 : 7)) continue; const mx = med(f.map(q => q[1][0])), my = med(f.map(q => q[1][1])), d = dirOf(P, t); for (const [p, q] of f) rel[p.id].push([(q[0] - mx) * d / M.kx, (q[1] - my) * d / M.ky]); }
   for (const p of main) if (rel[p.id].length > 4) out[p.id].r = [0, 1].map(k => +med(rel[p.id].map(q => q[k])).toFixed(1));
   return out;
 }

@@ -20,6 +20,7 @@ export const p3 = (P, x, y, z) => { const w = P[8] * x + P[9] * y + P[10] * z + 
 const ground = P => [P[0], P[1], P[3], P[4], P[5], P[7], P[8], P[9], P[11]];
 // décompose une homographie image -> terrain : focale, position, matrice 3x4
 export function pose(H, W, Hh) {
+  if (H.pano) return H.pano;
   let G = inv(H); const cx = W / 2, cy = Hh / 2; if (G[6] * 52 + G[7] * 34 + G[8] < 0) G = G.map(v => -v);
   const a = [G[0] - cx * G[6], G[3] - cy * G[6], G[6]], b = [G[1] - cx * G[7], G[4] - cy * G[7], G[7]], t = [G[2] - cx * G[8], G[5] - cy * G[8], G[8]];
   const a1 = a[0] * b[0] + a[1] * b[1], b1 = a[2] * b[2], a2 = a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2, b2 = a[2] ** 2 - b[2] ** 2, g = -(a1 * b1 + a2 * b2) / (a1 * a1 + a2 * a2); if (!(g > 0)) return null; const f = 1 / Math.sqrt(g); if (f < 200 || f > 30000) return null;
@@ -68,7 +69,7 @@ export function complete(P, Hs, M, W, Hh, propagate) {
 // contour, dans l'image, du volume de chaque but (cadre et filet)
 export function goals(H, M, W, Hh) {
   const p = H && pose(H, W, Hh); if (!p) return []; const c = M.l / 2;
-  return [[0, -1], [M.L, 1]].flatMap(([x, d]) => { const q = []; for (const y of [c - 3.66, c + 3.66]) for (const [u, z] of [[0, 0], [0, 2.44], [2, 0], [1.4, 2.44]]) { const a = p3(p.P, x + u * d, y, z); if (a[2] <= 1) return []; q.push([a[0], a[1]]); } if (q.every(a => a[0] < 0 || a[0] > W)) return []; return [{ g: x, q: hull(q) }]; });
+  return [[0, -1], [M.L, 1]].flatMap(([x, d]) => { const q = []; for (const y of [c - M.d.gh, c + M.d.gh]) for (const [u, z] of [[0, 0], [0, M.d.gz], [2, 0], [1.4, M.d.gz]]) { const a = p.P ? p3(p.P, x + u * d, y, z) : [...p.proj(x + u * d, y, z).slice(0, 2), 2]; if (a[2] <= 1 || !Number.isFinite(a[0])) return []; q.push([a[0], a[1]]); } if (q.every(a => a[0] < 0 || a[0] > W)) return []; return [{ g: x, q: hull(q) }]; });
 }
 function hull(p) { p.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const c = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), f = q => { const h = []; for (const x of q) { while (h.length > 1 && c(h[h.length - 2], h[h.length - 1], x) <= 0) h.pop(); h.push(x); } h.pop(); return h; }; return [...f(p), ...f(p.slice().reverse())]; }
 export const inside = (h, x, y) => h.every((a, i) => { const b = h[(i + 1) % h.length]; return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0; });

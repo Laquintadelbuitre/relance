@@ -11,13 +11,13 @@ export function autoPhases(P, R, M) {
   const dir = t => P.teams[t].dir ?? (t ? -1 : 1), height = (t, x) => dir(t) > 0 ? x : L - x; // distance à son propre but
   // position du ballon : celle du porteur quand il y en a un, plus sûre qu'un ballon en l'air
   const bx = Array(n).fill(null); if (R.cal) { for (const t of R.T) for (let i = t.s; i <= t.e; i++) { const f = R.field.get(t.pid)?.[i]; if (f) bx[i] = f[0]; } for (let k = 1; k < R.T.length; k++) { const a = R.T[k - 1].e, b = R.T[k].s; if (bx[a] !== null && bx[b] !== null && b - a < fps * 5) for (let i = a + 1; i < b; i++) bx[i] = bx[a] + (bx[b] - bx[a]) * (i - a) / (b - a); } for (let i = 0; i < n; i++) if (bx[i] === null && R.ballField[i]) bx[i] = Math.max(0, Math.min(L, R.ballField[i][0])); let last = null; for (let i = 0; i < n; i++) if (bx[i] !== null) last = bx[i]; else if (R.own[i] >= 0) bx[i] = last; }
-  const block = (t, i) => { const v = []; for (const r of R.rows) if (r.p.team === t && r.p.name !== 'Gardien') for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j += Math.max(1, w >> 1)) { const f = R.field.get(r.p.id)?.[j]; if (f) v.push(height(t, f[0])); } return v.length >= 8 ? mid(v) : null; };
+  const block = (t, i) => { const v = []; for (const r of R.rows) if (r.p.team === t && r.p.name !== 'Gardien') for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j += Math.max(1, w >> 1)) { const f = R.field.get(r.p.id)?.[j]; if (f) v.push(height(t, f[0])); } return v.length >= (M.fmt === 8 ? 5 : 8) ? mid(v) : null; };
   const change = R.changes.map(c => [c.i, c.team]), cpa = R.A.filter(a => ['corner', 'cf', 'penalty'].includes(a.type)); let mem = [null, null];
   for (let i = 0; i < n; i++) {
     const t = R.own[i]; if (t < 0) continue; const d = 1 - t; if (!R.cal || bx[i] === null) { lab[t][i] = 'avec'; lab[d][i] = 'sans'; continue; }
     // zones avec une marge de 3 m, pour ne pas changer de phase sur un aller-retour
     const u = height(t, bx[i]), p = mem[t], lim = [L / 3, 2 * L / 3], z = u < lim[0] + (p === 'construction' ? 3 : p ? -3 : 0) ? 'construction' : u > lim[1] + (p === 'finition' ? -3 : p ? 3 : 0) ? 'finition' : 'progression'; mem[t] = z; mem[d] = null; lab[t][i] = z;
-    const h = block(d, i) ?? height(d, bx[i]) * .8; lab[d][i] = h < 32 ? 'bas' : h < 48 ? 'median' : 'haut';
+    const h = block(d, i) ?? height(d, bx[i]) * .8; const e = M.fmt === 8 ? M.kx : 1; lab[d][i] = h < 32 * e ? 'bas' : h < 48 * e ? 'median' : 'haut';
   }
   for (const [i, t] of change) for (let k = i; k < Math.min(n, i + TR) && R.own[k] === t; k++) { lab[t][k] = 'toff'; lab[1 - t][k] = 'tdef'; }
   for (const a of cpa) for (let k = Math.max(0, a.i - Math.round(fps)); k < Math.min(n, a.i + Math.round(fps * 5)); k++) { if (k > a.i && R.own[k] !== a.team) break; if (R.own[k] < 0 && k > a.i) break; lab[a.team][k] = 'cpao'; lab[1 - a.team][k] = 'cpad'; }

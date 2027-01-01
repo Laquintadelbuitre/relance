@@ -5,7 +5,12 @@ import * as G3 from './scene.js';
 import { TYPES, detect, sprints } from './actions.js';
 import { PH, SHOWN, autoPhases, putPhase } from './phases.js';
 import { initMatch } from './match.js';
-const $ = id => document.getElementById(id), W = 1280, OTHER = '#9aa093';
+import { serveur, analyser as surServeur, lier as lierServeur, ErreurServeur } from './serveur.js';
+import { camera, fit as fitPano } from './pano.js';
+const $ = id => document.getElementById(id), OTHER = '#9aa093'; let W = 1280; // largeur de travail : 1280, ou pleine taille pour un panorama
+const TYPE = { tv: ['Caméra TV', 'Plusieurs plans, ralentis et gros plans gérés.'], suivi: ['Suivi automatique du ballon', 'Une seule caméra qui tourne et zoome.'], fixe: ['Plan large fixe', 'La caméra ne bouge pas.'], pano: ['Panoramique', 'Tout le terrain en continu. Le terrain se cale en posant quelques repères.'] };
+const setW = t => { W = t === 'pano' ? Math.max(1280, Math.floor(Math.min(3840, vid.videoWidth || 3840) / 128) * 128) : 1280; Hh = Math.round(W * vid.videoHeight / vid.videoWidth); $('duo').classList.toggle('pano', t === 'pano'); };
+
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (v, d = 0) => Number(v).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const tc = (t, d = 1) => { t = Math.max(0, t); const k = 10 ** d, v = Math.round(t * k) / k, m = Math.floor(v / 60); return m + ':' + (v - m * 60).toFixed(d).padStart(d ? 3 + d : 2, '0').replace('.', ','); };
@@ -13,6 +18,7 @@ const parseT = s => { const p = String(s).trim().replace(',', '.').split(':').ma
 const lum = h => { const n = parseInt(h.slice(1), 16); return .3 * (n >> 16) + .59 * (n >> 8 & 255) + .11 * (n & 255); }, on = h => lum(h) > 140 ? '#14160f' : '#ffffff';
 const vid = $('vid'), vid2 = $('vid2'), cv = $('cv'), tl = $('tl'), cx = cv.getContext('2d');
 
+let fichier = null, arret = null; // vidéo ouverte ; interruption de l'analyse sur le serveur
 let P = null, R = null, M = C.pitchModel(105, 68), Hh = 720, file = null, url = null, sel = null, mode = null, tab = 'an', view = 'seq', layer = 'touch', who = 'all', sort = ['touches', -1];
 let Z = { k: 1, x: 0, y: 0 }, undo = [], deadFrom = null, busy = false, stopRun = false, live = null, downloads = null, mt = 0, showFrag = false, lastDraw = '';
 const pl = id => P?.players.find(p => p.id === id);
@@ -25,19 +31,20 @@ let tt; function toast(s) { $('toast').textContent = s; clearTimeout(tt); tt = s
 // ---------- Vidéo ----------
 function setBusy(b) { busy = b; for (const id of ['imp', 'imp2', 'open-p', 'open-p2', 'demo', 'exp-b', 'run']) $(id).disabled = b; }
 async function loadVideo(src, name, size, proj) {
+  if (sv) await ecrit(); // ne pas perdre les dernières modifications de la séquence que l'on quitte
   $('start-msg').textContent = 'Ouverture de la vidéo…';
   const u = src instanceof Blob ? URL.createObjectURL(src) : src;
   try {
     for (const v of [vid, vid2]) await new Promise((r, j) => { const to = setTimeout(() => j(), 30000); v.onloadeddata = () => { clearTimeout(to); r(); }; v.onerror = () => { clearTimeout(to); j(); }; v.src = u; v.load(); });
     if (!vid.videoWidth) throw 0;
   } catch { if (src instanceof Blob) URL.revokeObjectURL(u); $('start-msg').textContent = "Cette vidéo ne peut pas être lue ici. Convertissez-la en MP4 (H.264), puis importez-la de nouveau."; if (file) toast('Vidéo illisible : convertissez-la en MP4 (H.264).'); return false; }
-  if (url && url !== u && url.startsWith('blob:')) URL.revokeObjectURL(url); url = u; file = { name, size }; $('start-msg').textContent = '';
-  Hh = Math.round(W * vid.videoHeight / vid.videoWidth); P = R = null; tag = phSel = null; sel = null; mode = null; undo = []; deadFrom = null; Z = { k: 1, x: 0, y: 0 }; who = 'all'; $('an-err').textContent = '';
+  if (url && url !== u && url.startsWith('blob:')) URL.revokeObjectURL(url); url = u; file = { name, size }; fichier = src instanceof Blob ? src : null; $('start-msg').textContent = '';
+  W = 1280; Hh = Math.round(W * vid.videoHeight / vid.videoWidth); { const wide = vid.videoWidth / vid.videoHeight > 2.4; if (wide) $('ty').value = 'pano'; else if ($('ty').value === 'pano') $('ty').value = 'tv'; tyInfo(); } P = R = null; tag = phSel = null; sel = null; mode = null; undo = []; deadFrom = null; Z = { k: 1, x: 0, y: 0 }; who = 'all'; $('an-err').textContent = '';
   $('fname').textContent = name; $('start').hidden = true;
   $('r-a').value = tc(0); $('r-b').value = tc(Math.min(vid.duration, vid.duration > 200 ? 120 : vid.duration));
   if (!proj) { const s = await idb('get', key()); if (s) try { proj = JSON.parse(s); toast('Analyse précédente retrouvée pour cette vidéo.'); } catch { } }
   if (proj) try { setProject(unpack(proj)); } catch (e) { console.warn(e); P = R = null; toast("Ce projet n'a pas pu être relu."); }
-  setView('seq'); setTab('an'); if (P) go(0); return true;
+  setView('seq'); setTab('an'); openB(); if (P) go(0); return true;
 }
 const key = () => file.name + '|' + file.size;
 $('imp').onclick = $('imp2').onclick = () => $('f-vid').click();
@@ -59,24 +66,26 @@ function idb(op, k, v) { return new Promise(r => { try { const q = indexedDB.ope
 function pack() {
   const total = P.lines.reduce((s, l) => s + l.length, 0), all = new Int16Array(total); let o = 0; for (const l of P.lines) { all.set(l, o); o += l.length; } const by = new Uint8Array(all.buffer); let s = ''; for (let i = 0; i < by.length; i += 32768) s += String.fromCharCode(...by.subarray(i, i + 32768));
   const { teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, fps, t0, n, cam, cuts, dets, cand, off } = P;
-  return JSON.stringify({ app: 'relance', v: 1, video: file, teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, sig: P.sig, tmap: P.tmap, fps, t0, n, cuts, dets, cand, off: P.off, cam: cam.map(m => m.map(v => +v.toPrecision(7))), ll: P.lines.map(l => l.length), lb: btoa(s), tracks: P.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((b, j) => b ? P.dets[t.s + j].indexOf(b) : -1) })) });
+  return JSON.stringify({ app: 'relance', v: 1, video: file, teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, sig: P.sig, tmap: P.tmap, type: P.type, W: P.W, pano: P.pano, traced: P.traced, candB: P.candB, duo: P.duo, dimFix: P.dimFix, fps, t0, n, cuts, dets, cand, off: P.off, raw: P.raw, cam: cam.map(m => m.map(v => +v.toPrecision(7))), ll: P.lines.map(l => l.length), lb: btoa(s), tracks: P.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((b, j) => b ? P.dets[t.s + j].indexOf(b) : -1) })) });
 }
 function unpack(j) {
   const s = atob(j.lb), by = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) by[i] = s.charCodeAt(i); const all = new Int16Array(by.buffer); let o = 0; const lines = j.ll.map(l => all.slice(o, o += l));
   for (const t of j.teams) if (!/^#[0-9a-f]{6}$/i.test(t.color)) t.color = OTHER;
   return { ...j, lines, tracks: j.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((k, i) => k < 0 ? null : j.dets[t.s + i][k]) })) };
 }
-let sv; const autosave = () => { clearTimeout(sv); sv = setTimeout(() => { if (P && file) { idb('put', key(), pack()); MT.sums(); } }, 1200); };
+let sv = 0; const ecrit = async () => { clearTimeout(sv); sv = 0; if (P && file) { MT.sums(); await idb('put', key(), pack()); } }, autosave = () => { clearTimeout(sv); sv = setTimeout(ecrit, 1200); };
 function setProject(p) {
   P = p; const hs = P.dets.map(d => { const v = d.map(b => b[3]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; }), all = hs.filter(Boolean).sort((a, b) => a - b), m = all[all.length >> 1] || Hh * .08; P.hAt = i => hs[i] || m; P.acts ||= []; P.sprint ||= 25; P.complete = K.complete; $('te-snap').checked = P.snap !== false;
+  P.type ||= 'tv'; P.W ||= 1280; P.pitch[2] ||= 11; $('ty').value = P.type; $('fo').value = P.pitch[2]; W = P.W; Hh = Math.round(W * vid.videoHeight / vid.videoWidth); $('duo').classList.toggle('pano', P.type === 'pano'); P.panoH = () => P.pano ? camera(P.pano).H : null;
+  if (P.type === 'pano') { const g = P.dets.map(d => { const v = d.filter(b => !P.pano || inField(b)).map(b => b[3]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 70; }); P.hAt = i => g[i]; }
   M = C.pitchModel(...P.pitch); $('pl').value = P.pitch[0]; $('pw').value = P.pitch[1]; R = null; recompute('all'); render();
 }
-const ED = ['teams', 'players', 'manual', 'ballKeys', 'calib', 'edits', 'dead', 'radius', 'useAuto', 'pitch', 'acts', 'snap', 'sprint', 'phases', 'types'];
+const ED = ['teams', 'players', 'manual', 'ballKeys', 'calib', 'edits', 'dead', 'radius', 'useAuto', 'pitch', 'acts', 'snap', 'sprint', 'phases', 'types', 'pano', 'dimFix'];
 function edit(what, fn) { const s = {}; for (const k of ED) s[k] = JSON.stringify(P[k]); s.tracks = P.tracks; undo.push([what, s]); if (undo.length > 80) undo.shift(); fn(); recompute(what); render(); autosave(); }
 function doUndo() { const u = undo.pop(); if (!u || !P) return; for (const k of ED) P[k] = u[1][k] === undefined ? undefined : JSON.parse(u[1][k]); P.tracks = u[1].tracks; if (!pl(sel)) sel = null; M = C.pitchModel(...P.pitch); recompute('all'); render(); autosave(); }
 $('undo').onclick = doUndo;
 function recompute(w) {
-  const all = !R || w === 'all', pos = all || w === 'pos' ? C.positions(P) : R.pos, Hs = all || w === 'cal' ? C.calibrate(P, M, W, Hh) : R.Hs; P.Hs = Hs; P.inside = K.inside; if (all || w === 'cal') P.nets = Hs.map(H => K.goals(H, M, W, Hh)); P.spots = [[11, M.l / 2], [M.L - 11, M.l / 2], [M.L / 2, M.l / 2]]; const path = all || w === 'ball' || w === 'cal' ? C.ballPath(P) : R.path;
+  const all = !R || w === 'all', pos = all || w === 'pos' ? C.positions(P) : R.pos, Hs = all || w === 'cal' ? C.calibrate(P, M, W, Hh) : R.Hs; P.Hs = Hs; P.inside = K.inside; if (all || w === 'cal') { const one = P.type === 'pano' ? K.goals(Hs[0], M, W, Hh) : null; P.nets = Hs.map(H => one || K.goals(H, M, W, Hh)); } P.gnd = P.type === 'pano' && P.pano ? camera(P.pano).ground : null; P.spots = [[M.d.pen, M.l / 2], [M.L - M.d.pen, M.l / 2], [M.L / 2, M.l / 2]]; const path = all || w === 'ball' || w === 'cal' ? P.type === 'pano' ? panoBall() : C.ballPath(P) : R.path;
   P.autoDead = []; R = { pos, path, Hs, ...C.summary(P, pos, path, Hs, M) }; R.cal = Hs.some(Boolean);
   camInfo();
   if (R.cal && P.teams[0].dir === undefined) { const a = [0, 1].map(t => { let s = 0, n = 0; for (const r of R.rows) if (r.p.team === t && r.avg) { s += r.avg[0]; n++; } return n ? s / n : 0; }); const d = a[0] <= a[1] ? 1 : -1; P.teams[0].dir = d; P.teams[1].dir = -d; }
@@ -84,6 +93,33 @@ function recompute(w) {
   if (g.length) { P.autoDead = g.map(a => { const k = R.A.find(q => q.type === 'engagement' && q.i > a.i); return [a.i + 1, Math.min(P.n - 1, k ? k.i - 1 : a.i + Math.round(P.fps * 10))]; }); const keep = { kind: R.kind, wide: R.wide, cam: R.cam, fBall: R.fBall, fImg: R.fImg, fSel: null, cal: R.cal }, A = R.A; R = { pos, path, Hs, ...C.summary(P, pos, path, Hs, M), ...keep }; const stop = i => P.autoDead.some(([a, b]) => i >= a && i <= b); const flow = a => a.auto && ['passe', 'recup', 'ratee'].includes(a.type); R.A = [...A.filter(a => !flow(a) && (!stop(a.i) || !a.auto)), ...detect(P, R, M).filter(flow)].sort((x, y) => x.i - y.i || Object.keys(TYPES).indexOf(y.type) - Object.keys(TYPES).indexOf(x.type)); }
   for (const r of R.rows) r.miss = R.A.filter(a => a.type === 'ratee' && a.pid === r.p.id).length;
   sprints(P, R); R.goals = R.A.filter(a => a.type === 'but'); R.ph = P.phases || autoPhases(P, R, M);
+}
+
+// ---------- Panorama ----------
+// quelqu'un est-il sur le terrain ? une petite marge, sauf du côté de la caméra où se tiennent souvent les remplaçants
+const inField = b => { const q = camera(P.pano).ground(b[0] + b[2] / 2, b[1] + b[3]); return q[0] > -1 && q[0] < M.L + 1 && q[1] > -1.5 && q[1] < M.l - .2; };
+// trajectoire du ballon cherchée en mètres sur le terrain : à l'image, un même tir paraît dix fois plus rapide près de la caméra
+let pbMemo = [];
+function panoBall() {
+  if (!P.pano) return Array(P.n).fill(null); const k = 20, O = 2000, cam = camera(P.pano);
+  if (pbMemo[0] !== P.cand || pbMemo[1] !== P.pano || pbMemo[2] !== P.candB) {
+    const all = P.cand.map((c, i) => [...c.filter(d => d[3] !== 2), ...(P.candB?.[i] || [])]), cell = new Map(); // ballons de réserve : toujours au même endroit
+    all.forEach((l, i) => { const s = new Set(); for (const d of l) for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) s.add((Math.round(d[0] / 8) + u) + ':' + (Math.round(d[1] / 8) + v)); for (const q of s) cell.set(q, (cell.get(q) || 0) + 1); });
+    const lim = Math.max(P.fps * 2.5, P.n * .16); pbMemo = [P.cand, P.pano, P.candB, all.map((l, i) => l.map(d => { if (P.duo?.M[i]) { const b = toB(P.duo.M[i], d[0], d[1]); if (!b || b[0] < -60 || b[0] > 1340 || b[1] < -60 || b[1] > P.duo.H + 60) return null; } // la caméra qui suit le ballon l'a dans son cadre
+       if (cell.get(Math.round(d[0] / 8) + ':' + Math.round(d[1] / 8)) > lim) return null; const q = cam.ground(d[0], d[1]); return q[0] > -4 && q[0] < M.L + 4 && q[1] > -14 && q[1] < M.l + .3 ? [q[0] * k + O, q[1] * k + O, d[2], 1] : null; }).filter(Boolean))];
+  }
+  const keys = {}; for (const [i, q] of Object.entries(P.ballKeys || {})) { const g = q && cam.ground(q[0], q[1]); keys[i] = g && Number.isFinite(g[0]) ? [g[0] * k + O, g[1] * k + O] : 0; }
+  const no = Array(P.n).fill([]); return C.ballPath({ n: P.n, fps: P.fps, cam: P.cam, cuts: P.cuts, cand: pbMemo[3], dets: no, ballKeys: keys, hAt: () => 1.8 * k, W: 1e9, spots: [] }).map(q => { if (!q) return null; const p = cam.to((q[0] - O) / k, (q[1] - O) / k); return Number.isFinite(p[0]) ? [p[0], p[1], q[2]] : null; });
+}
+function refit() { // tous les repères servent ensemble : la caméra ne bouge pas
+  if (P.type !== 'pano') return; const pts = P.calib.flatMap(c => c.pts).map(a => [a[1], a[2], a[0]]); if (pts.length < 6) { P.pano = null; return; }
+  const c = fitPano(pts, W, P.pitch, !P.dimFix); P.pano = c; if (!P.dimFix) { P.pitch = [Math.round(c.q[11] * 2) / 2, Math.round(c.q[12] * 2) / 2, P.pitch[2]]; c.q[11] = P.pitch[0]; c.q[12] = P.pitch[1]; } M = C.pitchModel(...P.pitch); $('pl').value = P.pitch[0]; $('pw').value = P.pitch[1];
+}
+const calErr = () => P.pano ? [...P.pano.err].sort((a, b) => a - b)[Math.floor(P.pano.err.length * .8)] : 99;
+// calage accepté : on ne garde que les personnes sur le terrain et on refait le suivi
+function useCal() {
+  if (P.raw) P.dets.forEach((d, i) => { d.length = P.raw[i]; }); const f = P.dets.map(d => d.filter(inField)), t = trace(f, P.cam, P.cuts, P.fps, []); f.forEach((d, i) => { for (const b of d) if (!P.dets[i].includes(b)) P.dets[i].push(b); });
+  const keep = P.teams; Object.assign(P, { ...t, manual: {}, edits: [], dead: [], acts: [], phases: undefined, sig: undefined, tmap: undefined, traced: true, pins: undefined }); P.teams.forEach((z, k) => { if (keep[k].name !== 'Équipe ' + 'AB'[k]) z.name = keep[k].name; }); undo = []; sel = null; setProject(P); keepers(); render(); autosave(); MT.savePano();
 }
 
 // ---------- Analyse ----------
@@ -95,8 +131,11 @@ const prog = (f, t, d) => { $('prog').firstElementChild.style.width = f * 100 + 
 const seek2 = t => new Promise((r, j) => { const to = setTimeout(() => j(Error('La lecture de la vidéo est bloquée')), 20000); vid2.onseeked = () => { clearTimeout(to); r(); }; vid2.currentTime = t; });
 $('run').onclick = () => run(); async function run() {
   const a = parseT($('r-a').value), b = parseT($('r-b').value); if (!(a >= 0 && b > a + .5)) { $('an-err').textContent = 'Indiquez un début et une fin, par exemple 0:12 et 0:45.'; return; }
-  $('an-err').textContent = ''; const fps = +$('fps').value, end = Math.min(b, vid.duration - .05), n = Math.floor((end - a) * fps) + 1, q = $('q').value; vid.pause(); setBusy(true); stopRun = false; mode = null; $('an-set').hidden = $('an-res').hidden = true; $('an-run').hidden = false; const F = [];
+  $('an-err').textContent = ''; const type = $('ty').value, fmt = +$('fo').value; setW(type); const fps = +$('fps').value, end = Math.min(b, vid.duration - .05), n = Math.floor((end - a) * fps) + 1, q = $('q').value; vid.pause(); setBusy(true); stopRun = false; mode = null; $('an-set').hidden = $('an-res').hidden = true; $('an-run').hidden = false; let F = [], srv = null; const loin = $('ou').value === 's' && fichier; $('stop').textContent = loin ? 'Annuler' : 'Arrêter et garder ce qui est analysé';
   try {
+    if (loin) {
+      arret = new AbortController(); srv = await surServeur(fichier, { debut: a, fin: end, fps, type }, prog, arret.signal); F = srv.frames; P = R = null; tag = phSel = null; sel = null; undo = []; deadFrom = null;
+    } else {
     if (wMode !== (q === 'fast' ? 'fast' : 'precise')) {
       worker?.terminate(); wMode = ''; worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
       const mk = q === 'fast' ? 'fast' : 'precise', mf = q === 'fast' ? 'modele-rapide.onnx' : 'modele-precis.onnx'; let x = 0, y = 0; const up = () => prog((x * SIZE['moteur.bin'] + y * SIZE[mf]) / (SIZE['moteur.bin'] + SIZE[mf]), 'Chargement du moteur', 'Environ 25 Mo la première fois, puis gardé sur cet ordinateur.'); up();
@@ -109,32 +148,59 @@ $('run').onclick = () => run(); async function run() {
     const grabF = async i => { await seek2(a + i / fps + .001); return [await createImageBitmap(vid2), await createImageBitmap(vid2, { resizeWidth: 960, resizeHeight: Math.round(960 * Hh / W), resizeQuality: 'low' })]; };
     let first = 0, nextF = grabF(0);
     for (let i = 0; i < n && !stopRun; i++) {
-      const [bmp, mini] = await nextF; nextF = i + 1 < n ? grabF(i + 1) : null; nextF?.catch(() => { }); const r = await ask({ type: 'frame', i, bmp, skip: q !== 'precise' && i % 2 === 1 }, [bmp]); F.push(r); T.push(performance.now()); if (T.length > 13) T.shift(); if (i === 1) first = performance.now();
+      const [bmp, mini] = await nextF; nextF = i + 1 < n ? grabF(i + 1) : null; nextF?.catch(() => { }); const r = await ask({ type: 'frame', i, bmp, W, fixed: type === 'pano' || type === 'fixe', skip: q !== 'precise' && i % 2 === 1 }, [bmp]); F.push(r); T.push(performance.now()); if (T.length > 13) T.shift(); if (i === 1) first = performance.now();
       const old = live; live = r.skip && old ? { ...old, img: mini } : { ...r, img: mini }; old?.img?.close(); const left = T.length > 2 ? (T[T.length - 1] - T[0]) / (T.length - 1) * (n - i - 1) / 1000 : 0, per = i > 3 ? (performance.now() - first) / (i - 1) / 1000 : 0;
       prog((i + 1) / n, 'Analyse en cours', `${i + 1} images sur ${n}${i > 3 ? ', environ ' + (left > 90 ? Math.round(left / 60) + ' min restantes' : Math.max(1, Math.round(left)) + ' s restantes') : ''}. ${worker.ep === 'webgpu' ? 'Carte graphique' : 'Processeur'}${per ? `, ${nf(per, 2)} s par image` : ''}.`);
     }
     nextF?.then(z => z.forEach(x => x.close())).catch(() => { });
+    }
     if (F.length < 4) throw Error('Pas assez d\'images analysées');
-    prog(1, 'Construction des trajectoires', ''); await new Promise(r => setTimeout(r, 30)); build(F, a, fps); prog(1, 'Calage automatique du terrain', 'Recherche des lignes sur chaque plan.'); await new Promise(r => setTimeout(r, 30)); const okc = await autoCal(true); if (okc) keepers(); toast(okc ? 'Analyse terminée, terrain calé.' : 'Analyse terminée. Terrain à caler à la main.');
-  } catch (e) { console.error(e); if (!/Pas assez/.test(e.message)) { worker?.terminate(); wMode = ''; } $('an-err').textContent = "L'analyse s'est arrêtée : " + e.message + '. Relancez-la, au besoin en qualité « Rapide ».'; $('an-set').hidden = false; }
-  live?.img?.close(); live = null; setBusy(false); $('an-run').hidden = true; render(); if (P) { go(0); await MT.analysed(stopRun); }
+    prog(1, 'Construction des trajectoires', ''); await new Promise(r => setTimeout(r, 30)); build(F, a, fps, type, fmt); if (srv) await MT.keepServer(srv.joueurs); let okc; if (type === 'pano') { const o = MT.panoOf(W, Hh); okc = !!o; if (o) { P.calib = o.calib; P.pitch = o.pitch; P.pano = o.pano; M = C.pitchModel(...P.pitch); useCal(); } } else { prog(1, 'Calage automatique du terrain', 'Recherche des lignes sur chaque plan.'); await new Promise(r => setTimeout(r, 30)); okc = await autoCal(true); if (okc) keepers(); } if (srv && P.sig === undefined && (type !== 'pano' || okc)) await MT.fromServer(); toast((srv ? `Calculé en ${nf(srv.duree)} s sur le serveur${srv.gpu ? '' : ', sans carte graphique'}. ` : '') + (type === 'pano' ? okc ? 'Calage repris du match : vérifiez les lignes jaunes.' : 'Posez maintenant les repères du terrain.' : okc ? 'Analyse terminée, terrain calé.' : 'Analyse terminée. Terrain à caler à la main.'));
+  } catch (e) { if (e.name === 'AbortError' || arret?.signal.aborted) { $('an-set').hidden = false; stopRun = false; } else if (e instanceof ErreurServeur) { $('an-err').textContent = e.message + '. Vous pouvez aussi lancer l\'analyse sur cet ordinateur.'; $('an-set').hidden = false; if (/Clé/.test(e.message)) demandeCle(); } else { console.error(e); if (!/Pas assez/.test(e.message)) { worker?.terminate(); wMode = ''; } $('an-err').textContent = "L'analyse s'est arrêtée : " + e.message + '. Relancez-la, au besoin en qualité « Rapide ».'; $('an-set').hidden = false; } } arret = null;
+  live?.img?.close(); live = null; setBusy(false); $('an-run').hidden = true; render(); if (P) { go(0); if (P.type === 'pano' && !P.pano) setTab('te'); await MT.analysed(stopRun); }
 }
-$('stop').onclick = () => { stopRun = true; MT.stop(); };
+// relie à un panorama calé la vidéo de la caméra qui suit le ballon : numéros, ballon et affichage
+function pickB() { if (busy || !P) return; $('f-duo').click(); }
+$('f-duo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f || !P) return; if (P.duo && P.duo.key === f.name + '|' + f.size) { idb('put', 'v:' + P.duo.key, f); openB(f).then(() => setVue('b')); return; } lierVue(f); };
+async function lierVue(f, dt) {
+  if (!fichier) return toast('Rouvrez d\'abord la vidéo panoramique.'); if (!serveur.pret) { demandeCle(); return toast('Ce calcul se fait sur votre serveur : indiquez son adresse et sa clé.'); }
+  const mine = P, duoErr = m => { P.duoErr = m; duoF = f; }; P.duoErr = ''; vid.pause(); setBusy(true); setTab('an'); $('an-set').hidden = $('an-res').hidden = true; $('an-run').hidden = false; $('stop').textContent = 'Annuler'; arret = new AbortController(); $('an-err').textContent = '';
+  try {
+    const r = await lierServeur(fichier, f, { debut: P.t0, fin: timeOf(P.n - 1) + .001, fps: P.fps, q: P.pano.q, W: P.pano.W, dt }, prog, arret.signal); if (P !== mine) return; prog(1, 'Réunion des deux vues', ''); await new Promise(z => setTimeout(z, 30));
+    const M0 = Array(P.n).fill(null), cb = P.cand.map(() => []), J = {}; r.M.forEach((m, k) => { if (k + r.i0 < P.n) M0[k + r.i0] = m; });
+    P.duo = { key: f.name + '|' + f.size, name: f.name, size: f.size, dt: r.dt, H: r.H, cal: { q: P.pano.q, W: P.pano.W }, M: M0 };
+    { const c = M0.map(m => m && toA(C.inv(m), 640, r.H / 2)); M0.forEach((m, i) => { if (!m) return; const v = []; for (let j = i - 3; j <= i + 3; j++) if (c[j] && j !== i) v.push(c[j]); const q = k => v.map(z => z[k]).sort((a, b) => a - b)[v.length >> 1]; if (!c[i] || v.length > 2 && Math.hypot(c[i][0] - q(0), c[i][1] - q(1)) > P.W * .09) M0[i] = null; }); } // superposition isolée, donc fausse
+    r.balles.forEach((l, k) => { const i = k + r.i0, m = M0[i] && C.inv(M0[i]); if (m) cb[i] = l.filter(b => b[3] === 1 && b[2] > .45).map(b => { const q = toA(m, b[0], b[1]); return q && [+q[0].toFixed(1), +q[1].toFixed(1), b[2], 1]; }).filter(Boolean); }); P.candB = cb;
+    let seen = 0, all = 0; r.pers.forEach((l, k) => { const i = k + r.i0, m = M0[i] && C.inv(M0[i]); if (!m) return; const A = P.dets[i].slice(0, P.raw[i]).filter(inField), pr = []; l.forEach((b, j) => { const q = toA(m, b[0] + b[2] / 2, b[1] + b[3]); if (q) A.forEach(a => { const d = Math.hypot(a[0] + a[2] / 2 - q[0], a[1] + a[3] - q[1]) / a[3]; if (d < .4) pr.push([d, j, a]); }); }); pr.sort((a, b) => a[0] - b[0]); const u = new Set(); for (const [, j, a] of pr) { if (u.has(j) || u.has(a)) continue; u.add(j); u.add(a); seen++; const z = r.joueurs[k]?.[j]; if (z) (J[i] ||= {})[P.dets[i].indexOf(a)] = { ...z, h: l[j][3] }; } all += A.filter(a => { const b = boxB(M0[i], a); return b && b[0] > 0 && b[0] + b[2] < 1280 && b[1] > 0 && b[1] + b[3] < r.H; }).length; });
+    P.duo.seen = all ? +(seen / all).toFixed(2) : 0; P.duo.ok = +(M0.filter(Boolean).length / Math.max(1, r.M.length)).toFixed(2); await idb('put', 'jb:' + key(), JSON.stringify(J)); idb('put', 'v:' + P.duo.key, f); recompute('ball'); await ecrit(); await openB(f); await MT.relu();
+    toast(`Vues liées : décalage de ${nf(r.dt, 2)} s, ${Math.round(P.duo.ok * 100)} % des images superposées.`);
+  } catch (e) { if (!(e.name === 'AbortError' || arret?.signal.aborted)) { console.error(e); duoErr(e.message); if (/Clé/.test(e.message)) demandeCle(); } }
+  arret = null; setBusy(false); $('an-run').hidden = true; render(); if (P?.duo && !P.duoErr) { await MT.analysed(); setTab('an'); setVue('b'); }
+}
+let duoF = null;
+const duoPanel = () => P.type !== 'pano' || !P.traced ? '' : P.duo ? `<h2>Vue liée</h2><p class="sm dim">${esc(P.duo.name)}, décalée de ${nf(P.duo.dt, 2)} s. Ses numéros et son ballon complètent le panorama.</p><button id="duo-re" style="justify-self:start">Changer de vidéo</button>` : `<h2>Ajouter la vue qui suit le ballon</h2><p class="sm dim">Si votre caméra a aussi filmé de près ce moment, Relance y lit les numéros et le ballon, puis les reporte sur le panorama.</p><button id="duo-re" class="go">Choisir la vidéo</button>`;
+const duoErrPanel = () => !P.duoErr ? '' : `<p class="sm" role="alert" style="color:var(--bad)">${esc(P.duoErr)}.</p>${duoF && /décalage/.test(P.duoErr) ? `<label class="lab sm">Décalage en secondes : temps dans la vue rapprochée moins temps dans le panorama<input id="duo-dt" inputmode="decimal" value="0"></label><button id="duo-go">Relier avec ce décalage</button>` : ''}`;
+$('stop').onclick = () => { stopRun = true; arret?.abort(); MT.stop(); };
 const labHex = c => { const y = (c[0] + 16) / 116, x = c[1] / 500 + y, z = y - c[2] / 200, f = t => t > .2069 ? t ** 3 : (t - 16 / 116) / 7.787, X = f(x) * .9505, Y = f(y), K = f(z) * 1.089, g = v => { v = Math.max(0, Math.min(1, v)); v = v > .0031308 ? 1.055 * v ** (1 / 2.4) - .055 : 12.92 * v; return Math.round(v * 255).toString(16).padStart(2, '0'); }; return '#' + g(3.2406 * X - 1.5372 * Y - .4986 * K) + g(-.9689 * X + 1.8758 * Y + .0415 * K) + g(.0557 * X - .204 * Y + 1.057 * K); };
-export function build(F, t0, fps) {
-  const cam = F.map(f => f.M), cut0 = F.map((f, i) => !!f.cut && i > 0), skip = F.map(f => !!f.skip), off = C.closeUps(F.map((f, i) => f.skip ? (F[i - 1] && !cut0[i] ? F[i - 1] : F[i + 1] || f).persons : f.persons), cut0, Hh, fps);
-  const dets = F.map((f, i) => off[i] ? [] : f.persons.slice()), cuts = cut0.map((c, i) => off[i] ? i > 0 && !off[i - 1] : c || i > 0 && off[i - 1]);
+// suivi, équipes et joueurs à partir des détections
+function trace(dets, cam, cuts, fps, skip) {
   const raw = C.track(dets, cam, cuts, fps), cen = C.clusterTeams(raw), tr = C.refine(raw, cen, cam, cuts, fps).filter(t => t.b.filter(Boolean).length >= Math.max(3, fps * (skip.some(Boolean) ? .2 : .4))), num = [0, 0, 0]; C.fillSkipped(tr, dets, skip, cam, cuts);
   const players = tr.map((t, k) => { t.pid = k + 1; return { id: k + 1, num: ++num[t.team], name: '', team: t.team }; });
   const vivid = c => labHex([Math.max(24, Math.min(92, c[0] < 45 ? c[0] : c[0] + 6)), c[1] * 1.6, c[2] * 1.6]);
   let col = [vivid(cen[0]), vivid(cen[1])]; if (Math.abs(lum(col[0]) - lum(col[1])) < 14 && C.dE(cen[0], cen[1]) < 24) col[1] = '#6fa8ff';
-  setProject({ fps, t0, n: F.length, cam, cuts, dets, off, cand: F.map((f, i) => off[i] ? [] : f.balls), lines: F.map((f, i) => off[i] ? new Int16Array(0) : f.lines instanceof Int16Array ? f.lines : new Int16Array(f.lines)), tracks: tr.map(t => ({ s: t.s, b: t.b, pid: t.pid })), players, teams: [{ name: 'Équipe A', color: col[0] }, { name: 'Équipe B', color: col[1] }], manual: {}, ballKeys: {}, calib: [], edits: [], dead: [], radius: 1.2, useAuto: true, pitch: [105, 68], acts: [], sprint: 25 }); autosave();
+  return { tracks: tr.map(t => ({ s: t.s, b: t.b, pid: t.pid })), players, teams: [{ name: 'Équipe A', color: col[0] }, { name: 'Équipe B', color: col[1] }] };
+}
+export function build(F, t0, fps, type = 'tv', fmt = 11) {
+  const cam = F.map(f => f.M), cut0 = F.map((f, i) => type === 'tv' && !!f.cut && i > 0), skip = F.map(f => !!f.skip), off = type !== 'tv' ? Array(F.length).fill(false) : C.closeUps(F.map((f, i) => f.skip ? (F[i - 1] && !cut0[i] ? F[i - 1] : F[i + 1] || f).persons : f.persons), cut0, Hh, fps);
+  const dets = F.map((f, i) => off[i] ? [] : f.persons.slice()), cuts = cut0.map((c, i) => off[i] ? i > 0 && !off[i - 1] : c || i > 0 && off[i - 1]);
+  const raw = dets.map(d => d.length);
+  setProject({ raw, fps, t0, n: F.length, cam, cuts, dets, off, cand: F.map((f, i) => off[i] ? [] : f.balls), lines: F.map((f, i) => off[i] ? new Int16Array(0) : f.lines instanceof Int16Array ? f.lines : new Int16Array(f.lines)), ...trace(dets, cam, cuts, fps, skip), type, W, manual: {}, ballKeys: {}, calib: [], edits: [], dead: [], radius: 1.2, useAuto: true, pitch: fmt === 8 ? [60, 45, 8] : [105, 68, 11], acts: [], sprint: 25 }); autosave();
 }
 
 // un « Autre » qui reste devant un but est le gardien de l'équipe qui le défend
 function keepers() {
   if (!R.cal || P.teams[0].dir === undefined) return; let ch = false;
-  for (const g of [0, M.L]) { const tm = P.teams.findIndex((t, k) => (t.dir ?? (k ? -1 : 1)) > 0 ? g === 0 : g === M.L); let best = null; for (const r of R.rows) { const f = R.field.get(r.p.id).filter(Boolean); if (r.p.team !== 2 || f.length < P.fps * 2) continue; const inb = f.filter(q => Math.abs(q[0] - g) < 18 && Math.abs(q[1] - M.l / 2) < 13 && q[0] > -1.5 && q[0] < M.L + 1.5).length / f.length; if (inb > .85 && (!best || f.length > best[0])) best = [f.length, r.p]; } if (best && tm >= 0) { best[1].team = tm; best[1].num = nextNum(tm); best[1].name = 'Gardien'; ch = true; } }
+  for (const g of [0, M.L]) { const tm = P.teams.findIndex((t, k) => (t.dir ?? (k ? -1 : 1)) > 0 ? g === 0 : g === M.L); let best = null; for (const r of R.rows) { const f = R.field.get(r.p.id).filter(Boolean); if (r.p.team !== 2 || f.length < P.fps * 2) continue; const inb = f.filter(q => Math.abs(q[0] - g) < M.d.ad + 1.5 && Math.abs(q[1] - M.l / 2) < (M.fmt === 8 ? 10 : 13) && q[0] > -1.5 && q[0] < M.L + 1.5).length / f.length; if (inb > .85 && (!best || f.length > best[0])) best = [f.length, r.p]; } if (best && tm >= 0) { best[1].team = tm; best[1].num = nextNum(tm); best[1].name = 'Gardien'; ch = true; } }
   if (ch) { recompute('all'); render(); autosave(); }
 }
 
@@ -149,36 +215,56 @@ if (vid.requestVideoFrameCallback) { const f = (_, m) => { mt = m.mediaTime; vid
 let lt = 0; const shown = () => { if (vid.seeking) return lt; return lt = !vid.paused && Math.abs(mt - vid.currentTime) < .25 ? mt : vid.currentTime; };
 
 // ---------- Dessin ----------
+// ---------- Vue liée : la caméra qui suit le ballon, superposée au panorama ----------
+// duo.M[i] : direction de vue du panorama -> image de la seconde vue (1280 de large), pour chaque image analysée où le décor a été reconnu
+const vid3 = $('vid3'); let vue = 'a', url3 = '';
+const inB = () => vue === 'b' && P?.duo && vid3.readyState > 0, VW = () => inB() ? 1280 : W, VH = () => inB() ? P.duo.H : Hh;
+function mAt(s) { const D = P.duo.M, g = Math.ceil(P.fps * .7); let a = Math.floor(s), b = a + 1; while (a >= 0 && !D[a] && s - a < g) a--; while (b < P.n && !D[b] && b - s < g) b++; const A = D[a], B = D[b]; if (!A || !B) return A && s - a < .6 ? A : B && b - s < .6 ? B : null; const u = (s - a) / (b - a); return A.map((v, k) => v * (1 - u) + B[k] * u); }
+const toB = (m, x, y) => { const r = camera(P.duo.cal).ray(x, y), w = m[6] * r[0] + m[7] * r[1] + m[8] * r[2]; return w > 1e-6 ? [(m[0] * r[0] + m[1] * r[1] + m[2] * r[2]) / w, (m[3] * r[0] + m[4] * r[1] + m[5] * r[2]) / w] : null; };
+function toA(mi, x, y) { const r = [mi[0] * x + mi[1] * y + mi[2], mi[3] * x + mi[4] * y + mi[5], mi[6] * x + mi[7] * y + mi[8]], k = r[1] < 0 ? -1 : 1, p = camera(P.duo.cal).fromRay(r.map(v => v * k)); return p && p.every(Number.isFinite) ? p : null; }
+const boxB = (m, b) => { const f = toB(m, b[0] + b[2] / 2, b[1] + b[3]), t = toB(m, b[0] + b[2] / 2, b[1]); if (!f || !t) return null; const h = Math.hypot(f[0] - t[0], f[1] - t[1]), w = b[2] / b[3] * h; return f[0] < -w || f[0] > 1280 + w || f[1] < 0 || f[1] - h > P.duo.H ? null : [f[0] - w / 2, f[1] - h, w, h]; };
+function setVue(v) { vue = v; Z = { k: 1, x: 0, y: 0 }; $('z-1').textContent = '100 %'; $('vue').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); if (v === 'a') vid3.pause(); else if (mode?.startsWith('lm:')) setMode(null); }
+$('vue').querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.v === 'b' && !url3) return pickB(); setVue(b.dataset.v); });
+async function openB(f) { // f : vidéo de la seconde vue, ou celle gardée dans ce navigateur
+  const mine = P, k = P?.duo?.key; if (url3) URL.revokeObjectURL(url3); url3 = ''; if (!k) { vid3.removeAttribute('src'); setVue('a'); $('vue').hidden = true; return; }
+  $('vue').hidden = false; f ||= await idb('get', 'v:' + k); if (P !== mine || !f) return; url3 = URL.createObjectURL(f); vid3.src = url3; vid3.load();
+}
+function syncB() { if (!vid3.duration) return; const t = Math.max(0, Math.min(vid3.duration - .02, vid.currentTime + P.duo.dt)), d = vid3.currentTime - t; if (vid.paused) { if (!vid3.paused) vid3.pause(); if (Math.abs(d) > .012 && !vid3.seeking && !vid.seeking) vid3.currentTime = t; } else { const r = vid.playbackRate * (Math.abs(d) < .04 ? 1 : Math.max(.7, Math.min(1.4, 1 - d))); if (Math.abs(vid3.playbackRate - r) > .02) vid3.playbackRate = r; if (vid3.paused) { if (Math.abs(d) > .1 && !vid3.seeking) vid3.currentTime = t; vid3.play().catch(() => { }); } else if (Math.abs(d) > 1 && !vid3.seeking) vid3.currentTime = t; } }
 function boxAt(id, s) { const b = R.pos.get(id)?.b; if (!b) return null; const i = Math.floor(s), u = s - i, a = b[i], c = b[i + 1]; if (a && c && !P.cuts[i + 1]) return [0, 1, 2, 3].map(k => a[k] * (1 - u) + c[k] * u); return u < .5 || !c ? a : c; }
 function ballAt(s) { const i = Math.floor(s), u = s - i, a = R.path[i], c = R.path[i + 1]; if (a && c && !P.cuts[i + 1]) return [a[0] * (1 - u) + c[0] * u, a[1] * (1 - u) + c[1] * u, u < .5 ? a[2] : c[2]]; return u < .5 ? a : c; }
-function overlay(g, t, o, k) { // k : pixels d'écran par pixel image, pour garder des traits constants
+function overlay(g, t, o, k, m) { // m : matrice de la vue liée, si c'est elle que l'on dessine
+   // k : pixels d'écran par pixel image, pour garder des traits constants
   const px = 1 / k; g.lineJoin = 'round'; g.lineCap = 'round';
   if (live) { g.strokeStyle = '#fff'; g.lineWidth = 1.5 * px; for (const b of live.persons) g.strokeRect(b[0], b[1], b[2], b[3]); return; }
   if (!P || !R) return; const s = (t - P.t0) * P.fps; if (s < -.6 || s > P.n - .4) return; const S = Math.max(0, Math.min(P.n - 1.001, s)), i = Math.round(S);
-  if (o.lines && R.Hs[i]) { g.strokeStyle = '#fff36b'; g.lineWidth = 1.6 * px; projLines(g, C.inv(R.Hs[i])); }
+  if (o.lines && R.Hs[i]) { g.strokeStyle = '#fff36b'; g.lineWidth = 1.6 * px; if (m) { const c = camera(P.pano); projLines(g, { fn: (x, y) => { const q = c.to(x, y), b = Number.isFinite(q[0]) && toB(m, ...q); return b && Math.abs(b[0]) < 6000 && Math.abs(b[1]) < 6000 ? b : [NaN, NaN]; } }); } else projLines(g, C.inv(R.Hs[i])); }
   const holder = R.T.find(q => i >= q.s && i <= q.e)?.pid;
   if (o.players) for (const p of P.players) {
-    const b = boxAt(p.id, S); if (!b) continue; const me = p.id === sel, c = colOf(p), x = b[0] + b[2] / 2, y = b[1] + b[3], r = Math.max(b[2] * .62, b[3] * .27);
-    if (me && o.trail) { g.strokeStyle = c; g.lineWidth = 2.5 * px; g.beginPath(); let st = 0; for (let j = Math.max(0, i - Math.round(P.fps * 3)); j <= i; j++) { const q = R.pos.get(p.id).b[j]; if (!q) { st = 0; continue; } const f = C.warp(P.cam, j, i, ...C.foot(q)); st ? g.lineTo(...f) : g.moveTo(...f); st = 1; } g.stroke(); }
+    let b = boxAt(p.id, S); if (b && m) b = boxB(m, b); if (!b) continue; const me = p.id === sel, c = colOf(p), x = b[0] + b[2] / 2, y = b[1] + b[3], r = Math.max(b[2] * .62, b[3] * .27);
+    if (me && o.trail && !m) { g.strokeStyle = c; g.lineWidth = 2.5 * px; g.beginPath(); let st = 0; for (let j = Math.max(0, i - Math.round(P.fps * 3)); j <= i; j++) { const q = R.pos.get(p.id).b[j]; if (!q) { st = 0; continue; } const f = C.warp(P.cam, j, i, ...C.foot(q)); st ? g.lineTo(...f) : g.moveTo(...f); st = 1; } g.stroke(); }
     g.beginPath(); g.ellipse(x, y, r, r * .36, 0, -.25 * Math.PI, 1.25 * Math.PI); g.strokeStyle = '#000a'; g.lineWidth = (me ? 6 : 4.5) * px; g.stroke(); g.strokeStyle = c; g.lineWidth = (me ? 4 : 2.6) * px; g.stroke();
     if (p.team === 2 && !me) continue;
     const fs = Math.max(11 * px, Math.min(15 * px, b[3] * .34)), lab = p.name && (me || o.names) ? p.name : String(p.num); g.font = `600 ${fs}px "Barlow Semi Condensed",sans-serif`; const w = g.measureText(lab).width + fs * .7, ly = y + r * .36 + 2 * px;
     g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2, ly, w, fs * 1.25, fs * .25); g.fill(); g.fillStyle = on(c); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, x, ly + fs * .66);
     if (p.id === holder) { g.fillStyle = '#ffd84a'; g.beginPath(); g.moveTo(x, b[1] - 3 * px); g.lineTo(x - 6 * px, b[1] - 13 * px); g.lineTo(x + 6 * px, b[1] - 13 * px); g.fill(); }
   }
-  const b = o.ball && ballAt(S); if (b) { g.strokeStyle = '#000b'; g.lineWidth = 4.5 * px; const r = Math.max(8 * px, P.hAt(i) * .16); g.setLineDash(b[2] === 2 ? [3 * px, 4 * px] : []); g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.stroke(); g.strokeStyle = '#ffd84a'; g.lineWidth = 2.4 * px; g.stroke(); g.setLineDash([]); }
+  let b = o.ball && ballAt(S); if (b && m) { const q = toB(m, b[0], b[1]); b = q && [...q, b[2]]; } if (b) { g.strokeStyle = '#000b'; g.lineWidth = 4.5 * px; const r = Math.max(8 * px, m ? 13 : P.hAt(i) * .16); g.setLineDash(b[2] === 2 ? [3 * px, 4 * px] : []); g.beginPath(); g.arc(b[0], b[1], r, 0, 7); g.stroke(); g.strokeStyle = '#ffd84a'; g.lineWidth = 2.4 * px; g.stroke(); g.setLineDash([]); }
 }
 function projLines(g, Hi) {
+  if (Hi.fn) { const line = f => { g.beginPath(); let st = 0; for (let k = 0; k <= 60; k++) { const p = Hi.fn(...f(k / 60)); if (!Number.isFinite(p[0])) { st = 0; continue; } st ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); st = 1; } g.stroke(); }; for (const [a, b, c, d] of M.seg) line(u => [a + (c - a) * u, b + (d - b) * u]); for (const [a, b, s, e] of M.arc) line(u => [a + M.d.R * Math.cos(s + (e - s) * u), b + M.d.R * Math.sin(s + (e - s) * u)]); return; }
   const z = (x, y) => Hi[6] * x + Hi[7] * y + Hi[8], ref = Math.sign(z(M.L / 2, M.l / 2)) || 1; const poly = f => { g.beginPath(); let st = 0; for (let k = 0; k <= 40; k++) { const [x, y] = f(k / 40), w = z(x, y) * ref; if (w <= 1e-5) { st = 0; continue; } const p = C.ap(Hi, x, y); if (Math.abs(p[0]) > 6000 || Math.abs(p[1]) > 6000) { st = 0; continue; } st ? g.lineTo(...p) : g.moveTo(...p); st = 1; } g.stroke(); };
-  for (const [a, b, c, d] of M.seg) poly(u => [a + (c - a) * u, b + (d - b) * u]); for (const [a, b, s, e] of M.arc) poly(u => [a + 9.15 * Math.cos(s + (e - s) * u), b + 9.15 * Math.sin(s + (e - s) * u)]);
+  for (const [a, b, c, d] of M.seg) poly(u => [a + (c - a) * u, b + (d - b) * u]); for (const [a, b, s, e] of M.arc) poly(u => [a + M.d.R * Math.cos(s + (e - s) * u), b + M.d.R * Math.sin(s + (e - s) * u)]);
 }
-function fit() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } const b = Math.min(cv.width / W, cv.height / Hh), k = b * Z.k; Z.x = Math.max(-W * (Z.k - 1) / 2, Math.min(W * (Z.k - 1) / 2, Z.x)); Z.y = Math.max(-Hh * (Z.k - 1) / 2, Math.min(Hh * (Z.k - 1) / 2, Z.y)); return { k, d, ox: cv.width / 2 - W / 2 * k + Z.x * b, oy: cv.height / 2 - Hh / 2 * k + Z.y * b, b }; }
+function fit() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } const w = VW(), h = VH(), b = Math.min(cv.width / w, cv.height / h), k = b * Z.k; Z.x = Math.max(-w * (Z.k - 1) / 2, Math.min(w * (Z.k - 1) / 2, Z.x)); Z.y = Math.max(-h * (Z.k - 1) / 2, Math.min(h * (Z.k - 1) / 2, Z.y)); return { k, d, ox: cv.width / 2 - w / 2 * k + Z.x * b, oy: cv.height / 2 - h / 2 * k + Z.y * b, b }; }
 const toImg = e => { const r = cv.getBoundingClientRect(), f = fit(); return [((e.clientX - r.left) * f.d - f.ox) / f.k, ((e.clientY - r.top) * f.d - f.oy) / f.k]; };
-const keyCal = () => P?.calib.find(c => c.i === cur());
+const keyI = i => P.type === 'pano' ? 0 : i, keyCal = () => P?.calib.find(c => c.i === keyI(cur()));
 function draw() {
   requestAnimationFrame(draw); if ($('seq').hidden) return; const t = shown(); if (P && !vid.paused && t > timeOf(P.n - 1) + .02) { vid.pause(); }
   if (vid.seeking && P && !busy && !drag) { chrome(); return; } // garde l'image et ses tracés ensemble pendant le chargement
   draw3(); if ($('duo').dataset.m === '3') { chrome(); return; }
+  if (P?.duo && vue === 'b') syncB();
+  if (inB() && (vid3.seeking || vid3.readyState < 2)) { chrome(); return; } // garde l'image en place pendant le chargement
+  if (inB()) { const f = fit(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#0e0f0d'; cx.fillRect(0, 0, cv.width, cv.height); cx.setTransform(f.k, 0, 0, f.k, f.ox, f.oy); cx.drawImage(vid3, 0, 0, 1280, P.duo.H); const tb = vid3.currentTime - P.duo.dt, m = R && mAt(Math.max(0, Math.min(P.n - 1, (tb - P.t0) * P.fps))); if (m) overlay(cx, tb, { players: tab !== 'te', ball: tab !== 'te', lines: tab === 'te' && $('te-show').checked && P.pano }, f.k / f.d, m); chrome(); return; }
   if (frameAuto && P && R && !mode && !drag) { const q = framing(t); if (q) { Z.x = (W / 2 - q[0]) * Z.k; Z.y = (Hh / 2 - q[1]) * Z.k; } }
   const f = fit(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = '#0e0f0d'; cx.fillRect(0, 0, cv.width, cv.height); cx.setTransform(f.k, 0, 0, f.k, f.ox, f.oy); cx.imageSmoothingEnabled = Z.k < 4; try { cx.drawImage(live?.img || vid, 0, 0, W, Hh); } catch { }
   const te = tab === 'te'; overlay(cx, t, { players: !te, ball: !te, trail: true, lines: te && $('te-show').checked, names: false }, f.k / f.d);
@@ -224,7 +310,7 @@ function camInfo() { // pose de la caméra à chaque image, lissée, et trajecto
   const ps = R.Hs.map(H => H ? K.pose(H, W, Hh) : null); let a = 0; R.cam = Array(P.n).fill(null); R.kind = '';
   while (a < P.n) { let b = a + 1; while (b < P.n && !P.cuts[b]) b++; const q = ps.slice(a, b).filter(Boolean); if (q.length) { const md = f => { const s = q.map(f).sort((x, y) => x - y); return s[s.length >> 1]; }, Cc = [0, 1, 2].map(k => md(p => p.C[k])); for (let i = a; i < b; i++) { let s = 0, n = 0; for (let j = Math.max(a, i - 3); j <= Math.min(b - 1, i + 3); j++) if (ps[j]) { s += ps[j].fov; n++; } if (n && R.Hs[i]) R.cam[i] = { ...(ps[i] || {}), C: Cc, fov: s / n, ps: ps[i] }; } } a = b; }
   const fv = R.cam.filter(Boolean).map(c => c.fov); R.wide = Math.max(...fv, 1); const cuts = P.cuts.filter(Boolean).length, pan = P.cam.reduce((s, m) => s + Math.abs(m[2]), 0) / P.n, zr = fv.length ? Math.tan(R.wide / 2 * Math.PI / 180) / Math.tan(Math.min(...fv) / 2 * Math.PI / 180) : 1;
-  R.kind = cuts ? `Caméra TV, ${cuts + 1} plans` : pan < .4 && zr < 1.06 ? 'Caméra fixe' : zr > 1.12 ? `Caméra qui suit le jeu et zoome (jusqu'à ×${nf(zr, 1)})` : 'Caméra qui suit le jeu';
+  R.kind = P.type === 'pano' ? 'Caméra panoramique fixe' : cuts ? `Caméra TV, ${cuts + 1} plans` : pan < .4 && zr < 1.06 ? 'Caméra fixe' : zr > 1.12 ? `Caméra qui suit le jeu et zoome (jusqu'à ×${nf(zr, 1)})` : 'Caméra qui suit le jeu';
   R.fBall = smoothPath(R.ballField); R.fImg = smoothPath(R.path); R.fSel = null;
 }
 function smoothPath(p) { const n = p.length, o = p.slice(), kn = [...p.keys()].filter(i => p[i]); if (!kn.length) return null; for (let i = 0, k = 0; i < n; i++) { if (p[i]) continue; while (k < kn.length - 1 && kn[k + 1] < i) k++; const a = kn[k], b = kn[Math.min(kn.length - 1, k + 1)]; o[i] = i <= a ? p[a] : i >= b ? p[b] : [0, 1].map(j => p[a][j] + (p[b][j] - p[a][j]) * (i - a) / (b - a)); } const s = P.fps * .55, r = Math.ceil(s * 2.6); return o.map((_, i) => { let x = 0, y = 0, w = 0; for (let j = Math.max(0, i - r); j <= Math.min(n - 1, i + r); j++) { const g = Math.exp(-((i - j) ** 2) / (2 * s * s)); x += o[j][0] * g; y += o[j][1] * g; w += g; } return [x / w, y / w]; }); }
@@ -236,7 +322,7 @@ function draw3() {
   if ($('duo').dataset.m === 'v') return; const c = $('c3'), r = c.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), w = Math.round(r.width * d), h = Math.round(r.height * d); if (!w || !h) return; const t = shown(), sg = [w, h, t, P && R?.stamp, sel, V.mode, V.follow, V.az, V.el, V.tx, V.ty, V.zoom].join(); if (sg === sig3) return; sig3 = sg; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const S = P && R?.cal ? state3(t) : { M, players: [], ball: null, trail: [], W, Hh }; G3.draw(c.getContext('2d'), w, h, V, { ...S, px: d }); $('sc-inf').textContent = S.ps ? camText(S) : S.i !== undefined ? P.off?.[S.i] ? 'Gros plan : pas de vue du terrain' : 'Ce plan n\'est pas calé' : '';
 }
-const camText = S => `Caméra réelle : zoom ×${nf(Math.tan(R.wide / 2 * Math.PI / 180) / Math.tan(S.fov / 2 * Math.PI / 180), 1)}, champ ${nf(S.fov)}°, hauteur ${nf(S.C[2])} m`;
+const camText = S => S.ps?.proj ? `Caméra panoramique, hauteur ${nf(S.C[2], 1)} m, terrain de ${nf(M.L)} × ${nf(M.l)} m` : `Caméra réelle : zoom ×${nf(Math.tan(R.wide / 2 * Math.PI / 180) / Math.tan(S.fov / 2 * Math.PI / 180), 1)}, champ ${nf(S.fov)}°, hauteur ${nf(S.C[2])} m`;
 $('ang').onchange = e => { V.mode = e.target.value; V.zoom = 1; }; $('fol').onchange = e => { V.follow = e.target.value; if (V.follow === 'joueur' && !sel) toast('Sélectionnez un joueur sur la vidéo ou dans la liste.'); };
 { const c = $('c3'); let d = null; c.onpointerdown = e => { d = { x: e.clientX, y: e.clientY, az: V.az, el: V.el, tx: V.tx, ty: V.ty, pan: e.shiftKey || e.button === 2 }; c.setPointerCapture(e.pointerId); }; c.oncontextmenu = e => e.preventDefault(); c.onpointermove = e => { if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.hypot(dx, dy) < 4) return; if (V.mode !== 'libre') { V.mode = 'libre'; $('ang').value = 'libre'; V.zoom = 1; } if (d.pan) { const k = .12 / V.zoom; V.tx = d.tx - (dx * Math.cos(V.az) + dy * Math.sin(V.az)) * k; V.ty = d.ty - (dy * Math.cos(V.az) - dx * Math.sin(V.az)) * k; } else { V.az = d.az - dx * .006; V.el = Math.max(.08, Math.min(1.53, d.el + dy * .005)); } }; c.onpointerup = c.onpointercancel = () => d = null; c.addEventListener('wheel', e => { e.preventDefault(); V.zoom = Math.max(.4, Math.min(8, V.zoom * Math.exp(-e.deltaY * .002))); }, { passive: false }); }
 $('duo-s').querySelectorAll('button').forEach(b => b.onclick = () => { $('duo').dataset.m = b.dataset.m; $('duo-s').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); sig3 = ''; });
@@ -249,7 +335,7 @@ function liveNow() { const L = $('live'); L.hidden = !P; $('sc-no').hidden = !P 
   L.innerHTML = `<div><span class="sm dim">Possession jusqu'ici</span><b class="num">${s ? `${p} %&ensp;–&ensp;${100 - p} %` : '–'}</b>${s ? `<div class="poss"><span style="width:${p}%;background:${P.teams[0].color}"></span><span style="width:${100 - p}%;background:${P.teams[1].color}"></span></div>` : ''}</div><div><span class="sm dim">Passes</span>${two(R.passes)}</div><div><span class="sm dim">Récupérations</span>${two(R.changes)}</div><div><span class="sm dim">Ballon</span><b>${ow >= 0 ? dot(ow) + esc(P.teams[ow].name) : 'Pas en jeu'}</b>${sqn ? `<span class="sm dim">${sqn}</span>` : ''}</div><div><span class="sm dim">Phases</span>${phAt(i).map((q, t) => `<span class="sm">${dot(t)}${q ? esc(phInfo(q.type)[0]) : '–'}</span>`).join('')}</div>`; }
 
 // ---------- Interaction sur l'image ----------
-function zoom(f, at) { const o = fit(), k = Math.max(1, Math.min(10, Z.k * f)); at ||= [W / 2 - Z.x / Z.k, Hh / 2 - Z.y / Z.k]; const sx = (at[0] - W / 2) * Z.k + Z.x, sy = (at[1] - Hh / 2) * Z.k + Z.y; Z = { k, x: sx - (at[0] - W / 2) * k, y: sy - (at[1] - Hh / 2) * k }; $('z-1').textContent = Math.round(k * 100) + ' %'; }
+function zoom(f, at) { const W = VW(), Hh = VH(), o = fit(), k = Math.max(1, Math.min(10, Z.k * f)); at ||= [W / 2 - Z.x / Z.k, Hh / 2 - Z.y / Z.k]; const sx = (at[0] - W / 2) * Z.k + Z.x, sy = (at[1] - Hh / 2) * Z.k + Z.y; Z = { k, x: sx - (at[0] - W / 2) * k, y: sy - (at[1] - Hh / 2) * k }; $('z-1').textContent = Math.round(k * 100) + ' %'; }
 $('z-in').onclick = () => zoom(1.5); $('z-out').onclick = () => zoom(1 / 1.5); $('z-1').onclick = () => { Z = { k: 1, x: 0, y: 0 }; $('z-1').textContent = '100 %'; };
 cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025)), toImg(e)); }, { passive: false });
 let drag = null;
@@ -264,16 +350,16 @@ cv.onpointermove = e => {
 };
 cv.onpointerup = e => {
   const d = drag; drag = null; if (!d) return;
-  if (d.lm && d.moved) { const k = keyCal(), nw = k.pts; k.pts = JSON.parse(d.pts); edit('cal', () => { keyCal().pts = nw; }); return; }
+  if (d.lm && d.moved) { const k = keyCal(), nw = k.pts; k.pts = JSON.parse(d.pts); edit('cal', () => { keyCal().pts = nw; refit(); }); return; }
   if (!d.moved) click(toImg(e));
 };
 cv.onpointercancel = () => drag = null;
 function click([x, y]) {
   if (busy || !P) return; if (!vid.paused && mode && mode !== 'who') { vid.pause(); }
-  const i = cur(); if (x < 0 || y < 0 || x > W || y > Hh) return;
+  const i = cur(); if (inB()) { const m = mAt(Math.max(0, Math.min(P.n - 1, (vid3.currentTime - P.duo.dt - P.t0) * P.fps))), q = m && toA(C.inv(m), x, y); if (!q) return toast('La vue n\'est pas superposée au panorama sur cette image.'); [x, y] = q; } if (x < 0 || y < 0 || x > W || y > Hh) return;
   if (mode === 'ball') { edit('ball', () => { P.ballKeys = { ...P.ballKeys, [i]: [+x.toFixed(1), +y.toFixed(1)] }; }); go(i + 1); return; }
   if (mode?.startsWith('lm:')) {
-    const id = mode.slice(3); vid.currentTime = timeOf(i) + .001; edit('cal', () => { let k = P.calib.find(c => c.i === i); if (k?.H) { P.calib = P.calib.filter(c => c !== k); k = null; } if (!k) P.calib.push(k = { i, pts: [] }); k.pts = k.pts.filter(a => a[0] !== id); k.pts.push([id, +x.toFixed(1), +y.toFixed(1)]); }); setMode(null); return;
+    const id = mode.slice(3); vid.currentTime = timeOf(i) + .001; edit('cal', () => { const j = keyI(i); let k = P.calib.find(c => c.i === j); if (k?.H) { P.calib = P.calib.filter(c => c !== k); k = null; } if (!k) P.calib.push(k = { i: j, pts: [] }); k.pts = k.pts.filter(a => a[0] !== id); k.pts.push([id, +x.toFixed(1), +y.toFixed(1)]); refit(); }); setMode(null); return;
   }
   if (mode?.startsWith('place:')) { const id = +mode.slice(6), o = R.pos.get(id)?.b, near = o?.[i] || o?.slice(Math.max(0, i - 8), i + 9).find(Boolean), h = near?.[3] || P.hAt(i), w = near?.[2] || h * .42; edit('pos', () => { P.manual[id] = { ...P.manual[id], [i]: [x - w / 2, y - h, w, h, 1] }; }); go(i + Math.max(1, Math.round(P.fps / 4))); return; }
   let b = null, bd = 1e9; for (const p of P.players) { const q = R.pos.get(p.id).b[i]; if (!q) continue; const m = Math.max(4, q[3] * .15); if (x > q[0] - m && x < q[0] + q[2] + m && y > q[1] - m && y < q[1] + q[3] + m * 2.5) { const d = Math.hypot(x - q[0] - q[2] / 2, (y - q[1] - q[3] / 2) * .5) + (p.team === 2 ? 5 : 0); if (d < bd) { bd = d; b = p.id; } } }
@@ -402,13 +488,17 @@ function panePh() {
 const phAt = i => [0, 1].map(t => R.ph.find(q => q.team === t && i >= q.s && i <= q.e));
 
 // ---------- Terrain ----------
-const pitchSVG = (sw = .3) => `<g fill="none" stroke="#fff" stroke-width="${sw}" stroke-opacity=".85">${M.seg.map(s => `<path d="M${s[0]} ${s[1]}L${s[2]} ${s[3]}"/>`).join('')}${M.arc.map(([x, y, a, b]) => b - a > 6 ? `<circle cx="${x}" cy="${y}" r="9.15"/>` : `<path d="M${x + 9.15 * Math.cos(a)} ${y + 9.15 * Math.sin(a)}A9.15 9.15 0 0 1 ${x + 9.15 * Math.cos(b)} ${y + 9.15 * Math.sin(b)}"/>`).join('')}</g><g fill="#fff"><circle cx="11" cy="${M.l / 2}" r=".45"/><circle cx="${M.L - 11}" cy="${M.l / 2}" r=".45"/><circle cx="${M.L / 2}" cy="${M.l / 2}" r=".45"/></g>`;
+const pitchSVG = (sw = .3) => `<g fill="none" stroke="#fff" stroke-width="${sw}" stroke-opacity=".85">${M.seg.map(s => `<path d="M${s[0]} ${s[1]}L${s[2]} ${s[3]}"/>`).join('')}${M.arc.map(([x, y, a, b]) => b - a > 6 ? `<circle cx="${x}" cy="${y}" r="${M.d.R}"/>` : `<path d="M${x + M.d.R * Math.cos(a)} ${y + M.d.R * Math.sin(a)}A${M.d.R} ${M.d.R} 0 0 1 ${x + M.d.R * Math.cos(b)} ${y + M.d.R * Math.sin(b)}"/>`).join('')}</g><g fill="#fff"><circle cx="${M.d.pen}" cy="${M.l / 2}" r=".45"/><circle cx="${M.L - M.d.pen}" cy="${M.l / 2}" r=".45"/><circle cx="${M.L / 2}" cy="${M.l / 2}" r=".45"/></g>`;
 const turf = () => `<rect x="-3" y="-3" width="${M.L + 6}" height="${M.l + 6}" fill="#377140"/>${[...Array(5)].map((_, k) => `<rect x="${(2 * k + 1) * M.L / 10}" y="0" width="${M.L / 10}" height="${M.l}" fill="#3c7a45"/>`).join('')}`;
 function calState(k) { if (k?.H) return 'auto'; if (!k || k.pts.length < 4) return 'few'; const p = k.pts.map(a => { const m = M.lm.find(z => z.id === a[0]); return [a[1], a[2], m.x, m.y]; }), H = C.fitH(p); if (!H) return 'bad'; const c = [0, 1].map(j => p.reduce((s, q) => s + q[j], 0) / p.length), a = C.ap(H, ...c), b = C.ap(H, c[0] + 2, c[1]), d = C.ap(H, c[0], c[1] + 2); if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) <= 0) return 'bad'; const e = Math.max(...p.map(q => { const r = C.ap(H, q[0], q[1]); return Math.hypot(r[0] - q[2], r[1] - q[3]); })); return e > 4 ? 'bad' : 'ok'; }
+const TE_H = $('te-h').textContent;
+$('te-ok').onclick = () => { if (!P?.pano) return; useCal(); toast('Terrain calé. Suivi refait avec les personnes présentes sur le terrain.'); MT.afterCal(); }; $('te-re').onclick = () => ask2('Refaire le suivi ?', 'Le suivi est recalculé avec le calage actuel. Vos corrections sur les joueurs de cette séquence seront effacées.', 'Refaire le suivi', () => { useCal(); MT.afterCal(); });
 function teNow() {
   if (!P) { $('te-now').textContent = 'Lancez d\'abord l\'analyse de la séquence.'; $('mini').innerHTML = turf() + pitchSVG(); return; } const i = cur(), k = keyCal(), st = calState(k), n = k?.pts.length || 0;
   $('te-now').textContent = st === 'bad' ? 'Ces repères ne concordent pas : l\'un d\'eux est sans doute au mauvais endroit, inversé ou aligné avec les autres. Faites glisser les croix pour corriger.' : n && n < 4 ? `${n} repère${n > 1 ? 's' : ''} sur 4 pour cette image.` : st === 'auto' ? 'Calé automatiquement. Vérifiez que les lignes jaunes collent, y compris en avançant ; sinon, posez quatre repères.' : st === 'ok' ? 'Terrain calé sur cette image. Le calage suit ensuite la caméra : vérifiez que les lignes jaunes collent en avançant.' : R.Hs[i] ? 'Calage suivi depuis une autre image. Si les lignes jaunes décrochent, posez quatre repères ici.' : 'Aucun calage sur cette image.';
-  const done = new Set((k?.pts || []).map(a => a[0])), ac = mode?.startsWith('lm:') ? mode.slice(3) : ''; $('mini').innerHTML = turf() + pitchSVG(.35) + M.lm.map(l => `<circle class="lm" data-l="${l.id}" cx="${l.x}" cy="${l.y}" r="${l.id === ac ? 2.4 : 1.55}" fill="${l.id === ac ? '#ffd84a' : done.has(l.id) ? '#ff8a70' : '#1b1d1a'}" stroke="#fff" stroke-width=".4" tabindex="0" role="button" aria-label="${l.n}"><title>${l.n}</title></circle>`).join('');
+  const pn = P.type === 'pano'; $('te-auto').hidden = $('te-flip').hidden = $('te-sn').hidden = pn; $('te-ok').hidden = !(pn && P.pano && !P.traced); $('te-re').hidden = !(pn && P.pano && P.traced); $('te-h').textContent = pn ? 'Choisissez un repère sur le schéma, puis cliquez au même endroit sur la vidéo. Il en faut au moins six, dont les angles des surfaces et les corners ; huit ou dix, c\'est mieux. Zoomez avec la molette. À faire une seule fois si la caméra ne bouge pas.' : TE_H;
+  if (pn) { const e = calErr(), b = P.pano?.err.map((v, q) => [v, P.calib.flatMap(c => c.pts)[q]?.[0]]).sort((a, z) => z[0] - a[0])[0]; $('te-now').textContent = n < 6 ? `${n} repère${n > 1 ? 's' : ''} sur 6 au minimum.` : e < 1.2 ? `Terrain calé avec ${n} repères, à ${nf(e, 1)} m près. Vérifiez que les lignes jaunes suivent les lignes blanches.` : `Un repère ne concorde pas : ${M.lm.find(l => l.id === b?.[1])?.n.toLowerCase() || 'l\'un d\'eux'}. Déplacez sa croix, ou ajoutez des repères.`; }
+  const done = new Set((k?.pts || []).map(a => a[0])), ac = mode?.startsWith('lm:') ? mode.slice(3) : ''; $('mini').setAttribute('viewBox', `-4 -4 ${M.L + 8} ${M.l + 8}`); $('mini').innerHTML = turf() + pitchSVG(.35) + M.lm.map(l => `<circle class="lm" data-l="${l.id}" cx="${l.x}" cy="${l.y}" r="${l.id === ac ? 2.4 : 1.55}" fill="${l.id === ac ? '#ffd84a' : done.has(l.id) ? '#ff8a70' : '#1b1d1a'}" stroke="#fff" stroke-width=".4" tabindex="0" role="button" aria-label="${l.n}"><title>${l.n}</title></circle>`).join('');
   $('mini').querySelectorAll('.lm').forEach(c => { c.onclick = () => setMode('lm:' + c.dataset.l); c.onkeydown = e => { if (e.key === 'Enter') setMode('lm:' + c.dataset.l); }; });
   $('te-list').innerHTML = P.calib.length ? '<h3>Images calées</h3>' + P.calib.map(c => `<button class="txt" style="text-align:left" data-i="${c.i}">${tc(timeOf(c.i))}, ${c.H ? 'automatique' : c.pts.length + ' repère' + (c.pts.length > 1 ? 's' : '')}</button>`).join('') : ''; $('te-list').querySelectorAll('button').forEach(b => b.onclick = () => { vid.pause(); go(+b.dataset.i); });
 }
@@ -417,13 +507,13 @@ let calW = null; function autoCal(first) { // renvoie vrai si au moins un plan e
   return new Promise(res => { calW?.terminate(); const w = calW = new Worker(new URL('./calw.js', import.meta.url), { type: 'module' }), mine = P, fin = v => { w.terminate(); if (calW === w) calW = null; for (const b of ['te-auto', 'sc-auto']) { $(b).disabled = false; $(b).textContent = 'Caler automatiquement'; } res(v); };
     for (const b of ['te-auto', 'sc-auto']) { $(b).disabled = true; $(b).textContent = 'Recherche des lignes…'; } w.onerror = () => fin(false);
     w.onmessage = e => { if (e.data.p !== undefined) { for (const b of ['te-auto', 'sc-auto']) $(b).textContent = `Recherche des lignes… ${Math.round(e.data.p * 100)} %`; return; } const d = e.data.done; if (P !== mine || !d.length) return fin(false); const f = () => { P.calib = [...P.calib.filter(c => !c.H && c.pts.length >= 4), ...d.map(k => ({ i: k.i, H: k.H, pts: [] }))]; }; if (first) { f(); recompute('cal'); render(); autosave(); } else edit('cal', f); fin(true); };
-    w.postMessage({ lines: P.lines, pitch: P.pitch, Hh, shots: shots() }); });
+    if (P.type === 'pano') return fin(false); w.postMessage({ lines: P.lines, pitch: P.pitch, Hh, shots: shots() }); });
 }
 $('te-auto').onclick = $('sc-auto').onclick = async () => { if (P) toast(await autoCal() ? 'Terrain calé : vérifiez les lignes jaunes.' : 'Pas assez de lignes reconnues. Posez quatre repères à la main.'); };
 $('te-flip').onclick = () => { if (!P?.calib.length) return; edit('cal', () => { for (const c of P.calib) { if (c.H) { c.H = C.mul([-1, 0, M.L, 0, -1, M.l, 0, 0, 1], c.H); c.H = c.H.map(v => v / c.H[8]); } for (const a of c.pts) { const l = M.lm.find(z => z.id === a[0]), o = M.lm.find(z => Math.hypot(z.x - (M.L - l.x), z.y - (M.l - l.y)) < .01); if (o) a[0] = o.id; } } for (const t of P.teams) if (t.dir) t.dir = -t.dir; }); };
 $('te-snap').onchange = e => { if (P) edit('cal', () => P.snap = e.target.checked); }; $('sc-man').onclick = () => setTab('te');
-$('te-del').onclick = () => { const i = cur(); if (keyCal()) edit('cal', () => P.calib = P.calib.filter(c => c.i !== i)); };
-for (const [id, k] of [['pl', 0], ['pw', 1]]) $(id).onchange = e => { const v = +e.target.value; if (P && v >= +e.target.min && v <= +e.target.max) edit('cal', () => { P.pitch[k] = v; M = C.pitchModel(...P.pitch); recompute('cal'); }); };
+$('te-del').onclick = () => { const i = cur(); if (keyCal()) edit('cal', () => { P.calib = P.calib.filter(c => c.i !== keyI(i)); refit(); }); };
+for (const [id, k] of [['pl', 0], ['pw', 1]]) $(id).onchange = e => { const v = +e.target.value; if (P && v >= +e.target.min && v <= +e.target.max) edit('cal', () => { P.pitch[k] = v; M = C.pitchModel(...P.pitch); if (P.type === 'pano') { P.dimFix = true; refit(); } }); };
 
 // ---------- Actions ----------
 let acAll = false;
@@ -445,6 +535,7 @@ function paneAn() {
   $('an-res').hidden = !P || busy; if (!busy) $('an-set').hidden = !!P; if (!P) return; const h = holes(), ab = h.reduce((s, [a, b]) => s + b - a + 1, 0) / P.fps, main = R.rows.filter(r => r.p.team < 2 && r.seen > 1), noName = main.filter(r => !r.p.name).length;
   $('an-res').innerHTML = `<h2>Possession</h2><div>${bar()}</div><div class="kv"><span>Changements de possession</span><b>${R.changes.length}</b><span>Ballons touchés</span><b>${R.live.length}</b><span>Passes réussies</span><b>${R.passes.length}</b><span>Séquences de possession</span><b>${R.seqs.length}</b><span>Buts</span><b>${R.goals.length}</b><span>Séquence analysée</span><b>${nf(P.n / P.fps, 1)} s</b></div>
     <p class="sm dim">${R.kind}${R.cal ? `, terrain calé sur ${Math.round(R.Hs.filter(Boolean).length / Math.max(1, P.n - (P.off || []).filter(Boolean).length) * 100)} % des images de jeu` : ''}.</p><h2>À vérifier</h2><div class="todo">${h.length ? `<button data-g="ba">Compléter le ballon<small>Introuvable pendant ${nf(ab, 1)} s. Quelques clics suffisent.</small></button>` : ''}${R.cal ? '' : '<button data-g="te">Caler le terrain<small>Pour la 3D, les zones, les distances et les actions.</small></button>'}<button data-g="pa">Vérifier les passes<small>${R.passes.length} passes en ${R.seqs.length} séquence${R.seqs.length > 1 ? 's' : ''}. Chaque erreur se corrige en un clic.</small></button><button data-g="jo">Contrôler les joueurs<small>${noName ? `${noName} suivis sans nom. Réunissez ceux qui désignent la même personne.` : 'Tous les joueurs sont nommés.'}</small></button>${R.A.some(a => a.auto && !['passe', 'recup', 'ratee'].includes(a.type)) ? '<button data-g="ac">Valider les actions<small>Frappes, buts, centres, coups de pied arrêtés</small></button>' : ''}<button data-g="res">Ouvrir le bilan<small>Terrain, buteurs, cartes individuelles, tableau</small></button></div><button class="txt" id="again" style="justify-self:start">Refaire l'analyse</button>`;
+  { const b = document.createElement('div'); b.style.cssText = 'display:grid;gap:10px'; b.innerHTML = duoPanel() + duoErrPanel(); if (b.innerHTML) { $('an-res').append(b); $('duo-re').onclick = pickB; if ($('duo-go')) $('duo-go').onclick = () => { const v = parseFloat($('duo-dt').value.replace(',', '.')); if (Number.isFinite(v)) lierVue(duoF, v); }; } }
   $('an-res').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const g = b.dataset.g; if (g === 'res') return setView('res'); setTab(g); if (g === 'ba') $('ba-next')?.click(); }); $('again').onclick = () => ask2('Refaire l\'analyse ?', 'Vos corrections sur cette séquence seront effacées. Exportez le projet avant si vous voulez les garder.', 'Refaire l\'analyse', () => { P = R = null; tag = phSel = null; sel = null; undo = []; render(); });
 }
 const zoneName = (at, t) => { if (!at) return '–'; const d = P.teams[t].dir ?? 1, u = d > 0 ? at[0] / M.L : 1 - at[0] / M.L, v = d > 0 ? at[1] / M.l : 1 - at[1] / M.l; return ['Défense', 'Milieu', 'Attaque'][Math.min(2, u * 3 | 0)] + ', ' + ['gauche', 'axe', 'droite'][Math.min(2, v * 3 | 0)]; };
@@ -542,9 +633,14 @@ function minimap(g, t) { const i = Math.round((t - P.t0) * P.fps); if (i < 0 || 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); const b = $('inst'); b.hidden = false; b.onclick = async () => { e.prompt(); await e.userChoice; b.hidden = true; }; });
 const pitchOf = (pts, at, c) => { let g = ''; for (const q of pts) g += `<circle cx="${(q[0] * M.L).toFixed(1)}" cy="${(q[1] * M.l).toFixed(1)}" r="3.4" fill="#ffd84a" fill-opacity=".13"/>`; for (const q of at) g += `<circle cx="${(q[0] * M.L).toFixed(1)}" cy="${(q[1] * M.l).toFixed(1)}" r="1.3" fill="${c}" stroke="#14160f" stroke-width=".35"/>`; return `<svg viewBox="-3 -3 ${M.L + 6} ${M.l + 6}" style="width:100%;display:block;border-radius:6px;margin-top:8px">${turf()}${pitchSVG(.4)}${g}</svg>`; };
 async function engine(cb) { let x = 0, y = 0; const up = () => cb((x + y) / 2); const [gz, model] = await Promise.all([grab('moteur.bin', v => { x = v; up(); }), grab('modele-numeros.onnx', v => { y = v; up(); })]); return [new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), model]; }
-const MT = initMatch({ esc, nf, tc, on, W, idb, key, loadVideo, run: () => run(), setView, setTab, setBusy, prog, toast: s => toast(s), edit, render, ask2, dlg, closeDlg, save, csv, seek2, engine, vid2, pitch: pitchOf, autosave, splitAt: (id, i, cb) => { split(id, i, cb); },
+const MT = initMatch({ esc, nf, tc, on, idb, key, loadVideo, run: () => run(), setView, setTab, setBusy, prog, toast: s => toast(s), edit, render, ask2, dlg, closeDlg, save, csv, seek2, engine, vid2, pitch: pitchOf, autosave, splitAt: (id, i, cb) => { split(id, i, cb); },
   select: (id, i) => { sel = id; vid.pause(); go(i); render(); }, start: l => { if (l.length) $('st-mat').textContent = `Reprendre ${l[0][1]}`; },
-  get P() { return P; }, get R() { return R; }, get M() { return M; }, get Hh() { return Hh; }, get file() { return file; }, get busy() { return busy; } });
+  get P() { return P; }, get R() { return R; }, get M() { return M; }, get W() { return W; }, get Hh() { return Hh; }, get file() { return file; }, get busy() { return busy; } });
+function tyInfo() { const t = $('ty').value; $('ty-i').textContent = TYPE[t][1] + (t === 'pano' ? ' Serveur conseillé : l\'image est très grande.' : ''); }
+$('ty').onchange = tyInfo; tyInfo();
+const ou = () => { const s = $('ou').value === 's'; $('ql').hidden = s; $('ou-i').textContent = s ? 'La vidéo est envoyée sur votre serveur Modal, puis effacée à la fin.' : 'La vidéo ne quitte pas cet ordinateur.'; };
+$('ou').value = serveur.pret ? 's' : 'm'; $('ou').onchange = () => { if ($('ou').value === 's' && !serveur.pret) demandeCle(); ou(); }; $('cle').onclick = () => demandeCle(); ou(); if (serveur.lien) demandeCle(serveur.lien);
+function demandeCle(lien) { if (!$('dlg').hidden) return; const nv = lien || serveur; dlg(`<h2>${lien ? 'Se connecter à ce serveur ?' : 'Votre serveur'}</h2><p class="sm dim">${lien ? 'Vos vidéos y seront envoyées pour le calcul. Acceptez seulement si vous venez de l\'installer vous-même.' : 'L\'adresse et la clé s\'affichent à la fin de l\'installation sur Modal. Elles restent dans ce navigateur. Ne partagez pas la clé : elle donne accès à votre crédit.'}</p>${serveur.fixe ? '' : `<label class="lab sm">Adresse<input id="k-a" inputmode="url" autocomplete="off" placeholder="https://….modal.run" value="${esc(nv.base)}"></label>`}<label class="lab sm" for="k-v">Clé</label><input id="k-v" type="password" autocomplete="off" aria-label="Clé du serveur" value="${esc(nv.cle)}"><p id="k-m" class="sm" role="status"></p><div class="row" style="justify-content:flex-end"><button id="d-no">Annuler</button><button id="k-ok" class="go">${lien ? 'Se connecter' : 'Vérifier'}</button></div>`); $('d-no').onclick = () => { closeDlg(); serveur.oublier(); if (!serveur.pret) { $('ou').value = 'm'; ou(); } }; $('k-ok').onclick = async () => { const av = [serveur.base, serveur.cle]; $('k-m').textContent = 'Vérification…'; try { serveur.regler($('k-a')?.value, $('k-v').value); await serveur.bonjour(); serveur.oublier(); closeDlg(); $('ou').value = 's'; ou(); $('an-err').textContent = ''; toast('Serveur connecté.'); } catch (e) { serveur.remettre(av); $('k-m').textContent = e.message + '.'; } }; }
 $('st-mat').onclick = async () => { await MT.ready; setView('mat'); };
-window.relance = { MT,  keepers, build: (F, t0, fps) => build(F, t0, fps), get P() { return P; }, get R() { return R; }, pack, go, edit: (w, f) => edit(w, f) };
+window.relance = { MT,  keepers, build: (...a) => build(...a), useCal, refit, lierVue, camera, get M() { return M; }, get vue() { return [vue, VW(), VH(), inB()]; }, get P() { return P; }, get R() { return R; }, pack, go, edit: (w, f) => edit(w, f) };
 render(); draw();
