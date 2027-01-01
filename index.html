@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>Relance</title>
+<meta name="description" content="Analyse vidéo de football dans le navigateur : suivi des joueurs et du ballon, possession, passes, terrain 3D, actions et statistiques.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png"><meta name="theme-color" content="#242722">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-400.woff2)}@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-500.woff2)}@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-600.woff2)}@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(fonts/barlow-semi-500.woff2)}@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-600.woff2)}@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-700.woff2)}
+:root{color-scheme:dark;--bg:#1b1d1a;--pan:#242722;--up:#2f332c;--line:#3d4239;--ink:#f1f2ec;--dim:#a9afa2;--turf:#3c7a45;--turf2:#377140;--ball:#ffd84a;--act:#f1f2ec;--bad:#ff8a70;--A:#e8e8e8;--B:#6fa8ff}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;height:100vh;overflow:hidden;display:flex;flex-direction:column}
+h1,h2,h3,.num{font-family:"Barlow Semi Condensed",Barlow,sans-serif;margin:0;line-height:1.15}
+h2{font-size:19px;font-weight:600}h3{font-size:15px;font-weight:600}p{margin:0}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--up);border:0;border-radius:6px;padding:7px 12px;cursor:pointer;white-space:nowrap}button:hover{background:#3b4037}button:disabled{opacity:.4;cursor:default}
+button.go{background:var(--act);color:#161814;font-weight:600}button.go:hover{background:#fff}button.txt{background:none;padding:4px 6px;color:var(--dim)}button.txt:hover{color:var(--ink)}
+button[aria-pressed=true]{background:var(--act);color:#161814}
+input,select{background:#181a17;border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}input[type=checkbox]{width:auto;accent-color:var(--act)}input[type=range]{padding:0;accent-color:var(--act);border:0;background:none}input[type=color]{width:34px;height:32px;padding:2px}
+:focus-visible{outline:2px solid var(--ball);outline-offset:1px}
+.dim{color:var(--dim)}.sm{font-size:13.5px}.row{display:flex;gap:8px;align-items:center}.wrap{flex-wrap:wrap}.sp{flex:1}.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{display:flex;align-items:center;gap:6px 14px;padding:6px 14px;background:var(--pan);border-bottom:1px solid var(--line);min-height:50px;flex:none;flex-wrap:wrap}
+header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;border-radius:7px;padding:3px;gap:2px}.seg button{background:none;padding:5px 12px}.seg button[aria-pressed=true]{background:var(--up);color:var(--ink)}
+.menu{position:relative}.menu>div{position:absolute;right:0;top:calc(100% + 6px);background:var(--up);border:1px solid var(--line);border-radius:8px;padding:6px;z-index:30;width:270px;box-shadow:0 10px 30px #0009}.menu>div button{display:block;width:100%;text-align:left;background:none;white-space:normal}.menu>div button:hover{background:#444a3f}.menu small{display:block;color:var(--dim)}
+#fname{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<header>
+  <h1>Relance</h1>
+  <div class="seg" id="views"><button id="v-seq" aria-pressed="true">Séquence</button><button id="v-res" aria-pressed="false">Bilan</button></div>
+  <span id="fname" class="dim sm"></span><span class="sp"></span>
+  <button id="undo" title="Annuler la dernière correction (⌘Z)" disabled>Annuler</button>
+  <button id="imp">Importer une vidéo</button>
+  <div class="menu"><button id="exp-b" aria-expanded="false">Exporter</button><div id="exp" hidden>
+    <button id="x-vid">Vidéo annotée<small>Joueurs, ballon et possession incrustés</small></button>
+    <button id="x-play">Tableau des joueurs<small>CSV pour Excel ou Numbers</small></button>
+    <button id="x-ev">Actions<small>CSV : frappes, buts, centres, passes, récupérations</small></button>
+    <button id="x-seq">Séquences de possession<small>CSV : durée, passes et joueurs de chaque séquence</small></button>
+    <button id="x-pos">Positions<small>CSV, joueurs et ballon à chaque instant</small></button>
+    <button id="x-png">Image du terrain<small>PNG de la vue affichée dans le bilan</small></button>
+    <button id="x-proj">Projet<small>Pour reprendre l'analyse plus tard</small></button>
+  </div></div>
+  <button id="open-p" class="txt">Ouvrir un projet</button>
+  <button id="inst" hidden>Installer l'app</button>
+  <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-proj" accept=".json" hidden>
+</header>
+
+<style>
+#start{flex:1;display:grid;place-items:center;overflow:auto;background:repeating-linear-gradient(90deg,var(--turf) 0 9%,var(--turf2) 9% 18%);padding:24px;position:relative}
+#start svg{position:absolute;inset:0;width:100%;height:100%;opacity:.55;pointer-events:none}
+#drop{position:relative;background:var(--bg);border-radius:14px;padding:32px 36px;width:min(560px,100%)}#drop h2{font-size:34px;font-weight:700;margin-bottom:10px}#drop .row{margin:22px 0 16px}#drop.on{outline:3px solid var(--ball)}
+</style>
+<main id="start"><svg viewBox="0 0 105 68" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#fff" stroke-width=".35"><path d="M52.5 0V68M0 13.8H16.5V54.2H0M105 13.8H88.5V54.2H105M0 24.8H5.5V43.2H0M105 24.8H99.5V43.2H105"/><circle cx="52.5" cy="34" r="9.15"/></svg>
+  <section id="drop"><h2>Importez une séquence de match</h2>
+    <p>Relance repère les joueurs, reconnaît les deux équipes, suit le ballon et calcule possession, touches, zones et déplacements.</p>
+    <div class="row wrap"><button class="go" id="imp2">Choisir une vidéo</button><button id="demo">Voir un exemple</button><button id="open-p2" class="txt">Ouvrir un projet</button></div>
+    <p class="dim sm">MP4, MOV ou WebM, ou déposez le fichier ici. La vidéo reste sur votre ordinateur : l'analyse se fait dans l'application.</p>
+    <p class="sm" id="start-msg" role="status" style="color:var(--ball);margin-top:8px"></p>
+  </section></main>
+
+<style>
+#seq{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 350px;min-height:0}
+#left{display:flex;flex-direction:column;min-height:0;min-width:0}
+#duo{flex:1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:2px;min-height:160px;background:var(--line)}#duo[data-m=v]{grid-template-columns:minmax(0,1fr)}#duo[data-m="3"]{grid-template-columns:minmax(0,1fr)}#duo[data-m=v] #sc,#duo[data-m="3"] #stage{display:none}#sc{position:relative;background:#151814;overflow:hidden;touch-action:none}#c3{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#sc-top{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap}#sc-top select{width:auto;max-width:170px;padding:5px 8px;background:#0e0f0dd9}#sc-inf{position:absolute;left:10px;bottom:10px;background:#0e0f0dd9;border-radius:7px;padding:6px 10px}#sc-inf:empty{display:none}#sc-no{position:absolute;inset:auto 0 0 0;margin:auto;width:min(330px,88%);bottom:22%;background:var(--pan);border-radius:10px;padding:16px;display:grid;gap:10px}
+#live{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.6fr;gap:1px;background:var(--line);border-top:1px solid var(--line);flex:none}#live>div{background:var(--pan);padding:7px 12px;display:grid;gap:3px;align-content:start}#live b{font:600 21px/1.15 "Barlow Semi Condensed",Barlow,sans-serif}#live .poss{height:9px;border-radius:3px}#live .poss span{padding:0;min-width:0}
+#act{position:absolute;left:12px;bottom:12px;background:#0e0f0de0;border-radius:8px;padding:6px 14px;font:600 24px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;pointer-events:none}#act:empty{display:none}
+#stage{position:relative;background:#0e0f0d;overflow:hidden;min-height:160px;touch-action:none}#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#vid,#vid2{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+#hint{position:absolute;left:12px;top:12px;background:#0e0f0dd9;border-radius:7px;padding:7px 12px;max-width:min(560px,80%)}#hint:empty{display:none}
+#zoomer{position:absolute;right:12px;bottom:12px;display:flex;gap:4px}#zoomer button{padding:5px 11px}
+#trans{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--pan);border-top:1px solid var(--line);flex-wrap:wrap}#trans .num{font-size:17px;margin:0 8px;min-width:108px}
+#play{width:76px}#tl{display:block;width:100%;height:118px;background:var(--pan);cursor:pointer;touch-action:none;flex:none}
+#side{background:var(--pan);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#tabs{display:flex;border-bottom:1px solid var(--line);flex:none}#tabs button{font-size:13.5px;flex:1;background:none;border-radius:0;padding:12px 2px;color:var(--dim)}#tabs button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -3px var(--act)}
+.pane{overflow:auto;padding:14px;flex:1;display:flex;flex-direction:column;gap:12px}
+@media(max-width:860px){#duo{flex:none;grid-template-columns:minmax(0,1fr)}#sc{aspect-ratio:4/3}#live{grid-template-columns:1fr 1fr}body{height:auto;min-height:100vh;overflow:auto}#seq{grid-template-columns:minmax(0,1fr)}#stage{flex:none;aspect-ratio:16/9}#side{border-left:0}.pane{max-height:none}}
+</style>
+<main id="seq" hidden>
+  <div id="left">
+    <div id="duo" data-m="d"><div id="stage"><video id="vid" playsinline preload="auto"></video><video id="vid2" muted playsinline preload="auto"></video><canvas id="cv"></canvas><div id="hint" class="sm"></div>
+      <div id="act" aria-live="off"></div>
+      <div id="zoomer"><button id="z-auto" aria-pressed="false" title="Recadre l'image sur le ballon ou le joueur sélectionné">Cadrage auto</button><button id="z-out" aria-label="Dézoomer">−</button><button id="z-1">100 %</button><button id="z-in" aria-label="Zoomer">+</button></div></div>
+      <div id="sc"><canvas id="c3" aria-label="Terrain virtuel en 3D"></canvas><div id="sc-top"><select id="ang" aria-label="Angle de vue"></select><select id="fol" aria-label="Suivi de la caméra virtuelle"><option value="fixe">Plan fixe</option><option value="ballon">Suit le ballon</option><option value="joueur">Suit le joueur</option></select></div><div id="sc-inf" class="sm num"></div>
+        <div id="sc-no" hidden><p id="sc-msg"></p><button id="sc-auto" class="go">Caler automatiquement</button><button id="sc-man">Caler à la main</button></div></div></div>
+    <div id="live" hidden></div>
+    <div id="trans"><button id="prev" title="Image précédente (←)">◀</button><button id="play" class="go">Lecture</button><button id="next" title="Image suivante (→)">▶</button><span class="num" id="time">0:00,0</span>
+      <select id="rate" aria-label="Vitesse" style="width:auto"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      <div class="seg" id="duo-s"><button data-m="v" aria-pressed="false">Vidéo</button><button data-m="d" aria-pressed="true">Vidéo + 3D</button><button data-m="3" aria-pressed="false">3D</button></div><span class="sp"></span>
+      <button id="m-ball" aria-pressed="false" title="Placer le ballon (B)">Placer le ballon</button><button id="m-touch" title="Ajouter une touche au joueur sélectionné (T)">+ Touche</button><button id="m-dead" title="Marquer un arrêt de jeu, de la tête de lecture jusqu'au prochain clic (S)">Arrêt de jeu</button>
+    </div>
+    <canvas id="tl" aria-label="Frise : possession, touches et ballon"></canvas>
+  </div>
+  <aside id="side">
+    <div id="tabs"><button data-t="an" aria-pressed="true">Analyse</button><button data-t="jo">Joueurs</button><button data-t="pa">Passes</button><button data-t="ba">Ballon</button><button data-t="te">Terrain</button><button data-t="ac">Actions</button></div>
+
+<style>
+#prog{height:8px;border-radius:4px;background:#181a17;overflow:hidden}#prog i{display:block;height:100%;width:0;background:var(--act)}
+.lab{display:grid;gap:4px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.poss{display:flex;height:34px;border-radius:6px;overflow:hidden;font-weight:600}.poss span{white-space:nowrap;display:flex;align-items:center;padding:0 10px;min-width:44px}.poss span:last-child{justify-content:flex-end}
+.kv{display:grid;grid-template-columns:1fr auto;gap:5px 12px}.kv b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.todo{display:grid;gap:8px}.todo button{text-align:left;white-space:normal;padding:10px 12px}.todo small{display:block;color:var(--dim)}
+</style>
+    <section class="pane" id="p-an">
+      <div id="an-set" style="display:grid;gap:12px"><h2>Analyser la séquence</h2>
+        <div class="two"><label class="lab sm">Début<input id="r-a" inputmode="numeric"></label><label class="lab sm">Fin<input id="r-b" inputmode="numeric"></label></div>
+        <label class="lab sm">Qualité<select id="q"><option value="precise">Précise (joueurs petits à l'image)</option><option value="fast">Rapide (premier aperçu)</option></select></label>
+        <label class="lab sm">Images analysées par seconde<select id="fps"><option value="5">5, plus rapide</option><option value="8" selected>8, conseillé</option><option value="12">12, meilleur suivi du ballon</option></select></label>
+        <button class="go" id="run">Lancer l'analyse</button></div>
+      <div id="an-run" hidden style="display:grid;gap:10px"><h2 id="run-t">Préparation</h2><div id="prog"><i></i></div><p class="sm dim" id="run-d"></p><button id="stop">Arrêter et garder ce qui est analysé</button></div>
+      <p id="an-err" class="sm" role="alert" style="color:var(--bad)"></p>
+      <div id="an-res" hidden style="display:grid;gap:14px"></div>
+    </section>
+
+<style>
+.team{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center}
+.pl{display:grid;grid-template-columns:30px 1fr auto;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;background:none;width:100%;text-align:left}.pl:hover{background:var(--up)}.pl[aria-pressed=true]{background:var(--act)}.pl[aria-pressed=true] .dim{color:#454a40}
+.sh{display:grid;place-items:center;width:28px;height:26px;border-radius:5px;font:600 14px "Barlow Semi Condensed",Barlow,sans-serif}
+#insp{background:var(--up);border-radius:8px;padding:12px;display:grid;gap:10px}
+</style>
+    <section class="pane" id="p-jo" hidden>
+      <div id="insp" hidden></div>
+      <div id="roster" style="display:grid;gap:12px"></div>
+    </section>
+
+    <section class="pane" id="p-pa" hidden></section>
+    <section class="pane" id="p-ba" hidden></section>
+    <section class="pane" id="p-ac" hidden></section>
+
+<style>#mini{width:100%;display:block;border-radius:8px}#mini circle.lm{cursor:pointer}</style>
+    <section class="pane" id="p-te" hidden>
+      <h2>Caler le terrain</h2>
+      <p class="sm dim">Nécessaire pour la 3D, les zones, les distances et les actions. Si le calage automatique échoue, choisissez un repère sur le schéma, puis cliquez au même endroit sur la vidéo : quatre repères bien écartés suffisent.</p>
+      <svg id="mini" viewBox="-4 -4 113 76"></svg>
+      <div class="row wrap"><button id="te-auto" class="go">Caler automatiquement</button><button id="te-flip" title="Échange la gauche et la droite du terrain">Inverser le sens</button></div><p id="te-now" class="sm" role="status"></p>
+      <div class="row wrap"><button id="te-del">Effacer les repères de cette image</button><label class="row sm"><input type="checkbox" id="te-show" checked> Afficher les lignes</label><label class="row sm" title="À décocher si d'autres tracés brouillent le terrain"><input type="checkbox" id="te-snap" checked> Coller aux lignes blanches</label></div>
+      <div class="two"><label class="lab sm">Longueur (m)<input id="pl" type="number" min="80" max="125" step="0.5"></label><label class="lab sm">Largeur (m)<input id="pw" type="number" min="45" max="90" step="0.5"></label></div>
+      <div id="te-list" class="sm" style="display:grid;gap:6px"></div>
+    </section>
+  </aside>
+</main>
+
+<style>
+#res{flex:1;overflow:auto;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:0;align-content:start}
+#res>div{padding:18px 20px}#field-w{background:#20231e}
+#field{width:100%;display:block;border-radius:6px}
+#rside{display:grid;gap:18px;align-content:start}
+#rtab{grid-column:1/-1;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--dim);font-size:13.5px;cursor:pointer;white-space:nowrap}th:first-child,td:first-child{text-align:left}tbody tr{cursor:pointer}tbody tr:hover{background:var(--pan)}tbody tr.on{background:var(--up)}.scroll{overflow-x:auto}
+#maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}#maps button{padding:8px;display:grid;gap:6px;text-align:left}#maps svg{width:100%;display:block;border-radius:4px}
+.sq{background:var(--up);border-radius:8px;padding:10px 12px;display:grid;gap:8px;border-left:0}.chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px 3px}.chain button{padding:2px;border-radius:7px;background:none}.chain button[aria-pressed=true]{outline:2px solid var(--ball)}.chain i{font-style:normal;color:var(--dim)}.sq select{padding:5px 8px}
+.ac{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:6px;align-items:center}.ac select{padding:4px 6px}
+.chg{display:grid;grid-template-columns:52px 1fr auto;gap:8px;padding:6px 8px;background:none;text-align:left;width:100%;white-space:normal}
+#chg{max-height:250px;overflow:auto}
+@media(max-width:860px){#res{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main id="res" hidden>
+  <div id="field-w"><div class="row wrap" style="margin-bottom:12px"><div class="seg" id="layer"><button data-l="touch" aria-pressed="true">Touches</button><button data-l="zone">Zones</button><button data-l="heat">Chaleur</button><button data-l="run">Trajets</button><button data-l="pass">Passes</button><button data-l="ball">Ballon</button><button data-l="shot">Frappes</button></div><span class="sp"></span><select id="who" aria-label="Joueurs affichés" style="width:auto;max-width:210px"></select></div>
+    <svg id="field" viewBox="-3 -3 111 74"></svg><p class="sm dim" id="field-n" style="margin-top:10px"></p><div id="rmaps" style="margin-top:22px"></div></div>
+  <div id="rside"></div>
+  <div id="rtab"></div>
+</main>
+
+<style>
+#dlg{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:50;padding:16px}#dlg>div{background:var(--pan);border-radius:12px;padding:22px;width:min(440px,100%);display:grid;gap:14px;max-height:90vh;overflow:auto}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--act);color:#161814;border-radius:8px;padding:10px 16px;z-index:60;max-width:90vw}#toast:empty{display:none}
+</style>
+<div id="dlg" hidden><div role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div>
+<script>
+// Le service worker garde l'application en mémoire (hors connexion) et autorise le calcul sur plusieurs cœurs.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+  let once; try { once = sessionStorage.getItem('sw'); sessionStorage.setItem('sw', '1'); } catch { once = '1'; }
+  if (!crossOriginIsolated && !once && !document.getElementById('fname').textContent) location.reload();
+}).catch(() => {});
+</script>
+<script type="module" src="./app.js"></script>
+</body></html>
