@@ -297,6 +297,10 @@ export function summary(P, pos, path, Hs, M) {
 }
 
 // Gros plans, ralentis serrés, tribunes : plans sans vue d'ensemble du jeu. Rapides à écarter, ils fausseraient les statistiques.
+// une image sur deux sans détection : positions complétées par interpolation, comme si elles avaient été détectées
+export function fillSkipped(tr, dets, skip, cam, cuts) {
+  for (const t of tr) for (let j = 1; j < t.b.length - 1; j++) { const i = t.s + j; if (t.b[j] || !skip[i] || !t.b[j - 1] || !t.b[j + 1] || cuts[i] || cuts[i + 1]) continue; const a = t.b[j - 1], b = t.b[j + 1], p = warp(cam, i - 1, i, ...foot(a)), q = warp(cam, i + 1, i, ...foot(b)), w = (a[2] + b[2]) / 2, h = (a[3] + b[3]) / 2, n = a.slice(); n[0] = (p[0] + q[0]) / 2 - w / 2; n[1] = (p[1] + q[1]) / 2 - h; n[2] = w; n[3] = h; n[4] = Math.min(a[4], b[4]); for (let k = 0; k < 5; k++) n[k] = Math.round(n[k] * 100) / 100; t.b[j] = n; dets[i].push(n); }
+}
 export function closeUps(dets, cuts, Hh, fps) {
   const n = dets.length, raw = dets.map(d => { const f = d.filter(b => b[4] > .4); return f.length < 5 || med(f.map(b => b[3])) > Hh * .34 ? 1 : 0; }), out = Array(n).fill(false); let a = 0;
   const w = Math.round(fps * .5); for (let i = 0; i < n; i++) { let s = 0, m = 0; for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++) if (!cuts.slice(Math.min(i, j) + 1, Math.max(i, j) + 1).some(Boolean)) { s += raw[j]; m++; } out[i] = s / m > .5; }

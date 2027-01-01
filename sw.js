@@ -1,5 +1,5 @@
 // Change ce numéro à chaque mise à jour du moteur ou des modèles.
-const V = 'relance-1', LOURD = /\.(bin|onnx|mp4|woff2|mjs)$/;
+const V = 'relance-2', LOURD = /\.(bin|onnx|mp4|woff2|mjs)$/;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('relance-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // en-têtes nécessaires au calcul sur plusieurs cœurs, que GitHub Pages ne permet pas de régler

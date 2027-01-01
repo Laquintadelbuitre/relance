@@ -2,14 +2,14 @@
 // Toutes les coordonnées renvoyées sont en pixels d'une image ramenée à 1280 de large.
 import * as ort from './ort.mjs';
 const W = 1280;
-let sess, mode, ep, prev = null, cv, cx, cd, cdx;
+let sess, mode, ep, prev = null, cv, cx, cd, cdx, cropH = 0, lastPs = [];
 
 onmessage = async e => {
   const m = e.data;
   try {
     if (m.type === 'init') await init(m);
-    else if (m.type === 'reset') prev = null;
-    else if (m.type === 'frame') { const r = await frame(m.bmp); r.type = 'frame'; r.i = m.i; postMessage(r, [r.lines.buffer]); }
+    else if (m.type === 'reset') { prev = null; cropH = 0; lastPs = []; }
+    else if (m.type === 'frame') { const r = await frame(m.bmp, m.skip); r.type = 'frame'; r.i = m.i; postMessage(r, [r.lines.buffer]); }
   } catch (err) { postMessage({ type: 'error', message: String(err && err.message || err) }); }
 };
 
@@ -28,33 +28,39 @@ async function init(m) {
       }
     } catch (err) { console.warn('GPU indisponible', err); }
   }
+  // petite carte graphique : on garde le processeur s'il est plus rapide
+  const bench = async s => { const t = new ort.Tensor('float32', new Float32Array(3 * 480 * 960).fill(114), [1, 3, 480, 960]); let b = 1e9; for (let k = 0; k < 2; k++) { const q = performance.now(), o = await s.run({ images: t }); await o.output.getData(); b = performance.now() - q; } return b; };
+  if (sess && ort.env.wasm.numThreads > 1) { const g = await bench(sess); if (g > 450) { try { const c = await ort.InferenceSession.create(m.model.slice(0), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), w = await bench(c); if (w < g * .9) { await sess.release?.(); sess = c; ep = 'wasm'; } else await c.release?.(); } catch { } } }
   if (!sess) sess = await ort.InferenceSession.create(m.model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   postMessage({ type: 'ready', ep });
 }
 
-async function frame(bmp) {
+async function frame(bmp, skip) {
   const t0 = performance.now(), H = Math.round(W * bmp.height / bmp.width);
   if (!cv || cv.height !== H) { cv = new OffscreenCanvas(W, H); cx = cv.getContext('2d', { willReadFrequently: true }); }
   cx.drawImage(bmp, 0, 0, W, H);
   const im = cx.getImageData(0, 0, W, H).data;
   const g = grass(im, H);
-  let det = await detect(bmp, H);
+  const luma = new Float32Array(W * H); for (let i = 0, j = 0; i < luma.length; i++, j += 4) luma[i] = .3 * im[j] + .59 * im[j + 1] + .11 * im[j + 2];
+  // la détection part en premier ; le mouvement de caméra se calcule pendant que la carte graphique travaille
+  let run = skip ? null : detect(bmp, H, im, g.hull); const mv = motion(luma, H); if (skip && mv.cut) { skip = false; run = detect(bmp, H, im, g.hull); } const det = skip ? [] : await run;
   bmp.close();
   let ps = det.filter(d => d[5] === 0), yb = det.filter(d => d[5] === 1);
+  if (skip) ps = mv.cut ? [] : lastPs.map(b => { const M = mv.M, x = b[0] + b[2] / 2, y = b[1] + b[3], w = M[6] * x + M[7] * y + M[8]; return [(M[0] * x + M[1] * y + M[2]) / w - b[2] / 2, (M[3] * x + M[4] * y + M[5]) / w - b[3], b[2], b[3], .3, 0]; });
   ps = ps.filter(b => b[3] > 9 && b[3] < H * .7 && b[3] / b[2] > .8 && inHull(g.hull, b[0] + b[2] / 2, b[1] + b[3] - 2));
-  const hm = heights(ps, H);
-  const luma = new Float32Array(W * H); for (let i = 0, j = 0; i < luma.length; i++, j += 4) luma[i] = .3 * im[j] + .59 * im[j + 1] + .11 * im[j + 2];
-  const persons = ps.map(b => [...b.slice(0, 5).map(v => Math.round(v * 100) / 100), ...jersey(im, g, b, H)]);
+  lastPs = ps; prev.ps = ps; const hm = heights(ps, H);
+  const persons = skip ? [] : ps.map(b => [...b.slice(0, 5).map(v => Math.round(v * 100) / 100), ...jersey(im, g, b, H)]);
   const balls = ballCandidates(im, luma, g, ps, yb, hm, H);
   const lines = linePoints(luma, g, ps, H);
-  const mv = motion(luma, H, ps);
-  return { persons, balls, lines, M: mv.M, cut: mv.cut, H, ms: performance.now() - t0 };
+  return { skip: !!skip, persons, balls, lines, M: mv.M, cut: mv.cut, H, ms: performance.now() - t0 };
 }
 
-async function detect(bmp, H) {
-  const dw = mode === 'fast' ? 960 : 1280, dh = Math.ceil(dw * H / W / 32) * 32, r = dw / W;
+async function detect(bmp, H, im, hull) {
+  // seule la bande qui contient la pelouse, avec une marge pour les joueurs du fond, est analysée
+  const dw = mode === 'fast' ? 960 : 1280, r = dw / W; let y0 = 0; if (hull) { const t = Math.min(...hull.map(q => q[1])); y0 = Math.max(0, Math.floor(t - H * .12)); }
+  const full = Math.ceil(H * r / 32) * 32, need = Math.min(full, Math.ceil((H - y0) * r / 32) * 32); if (need > cropH || need < cropH - 128) cropH = Math.min(full, need + (need < full ? 32 : 0)); const dh = cropH; y0 = Math.max(0, Math.min(y0, Math.ceil(H - dh / r)));
   if (!cd || cd.width !== dw || cd.height !== dh) { cd = new OffscreenCanvas(dw, dh); cdx = cd.getContext('2d', { willReadFrequently: true }); cdx.imageSmoothingQuality = 'medium'; }
-  cdx.fillStyle = 'rgb(114,114,114)'; cdx.fillRect(0, 0, dw, dh); cdx.drawImage(bmp, 0, 0, dw, Math.round(H * r));
+  cdx.fillStyle = 'rgb(114,114,114)'; cdx.fillRect(0, 0, dw, dh); if (dw !== W) cdx.drawImage(bmp, 0, -y0 * r, dw, H * r); else cdx.putImageData(new ImageData(im.subarray(y0 * W * 4, Math.min(H, y0 + dh) * W * 4), W), 0, 0);
   const d = cdx.getImageData(0, 0, dw, dh).data, n = dw * dh, a = new Float32Array(3 * n);
   for (let i = 0, j = 0; i < n; i++, j += 4) { a[i] = d[j + 2]; a[i + n] = d[j + 1]; a[i + 2 * n] = d[j]; }
   const t = new ort.Tensor('float32', a, [1, 3, dh, dw]);
@@ -66,7 +72,7 @@ async function detect(bmp, H) {
     for (const c of [0, 1]) {
       const sc = o * y[k + 5 + c]; if (sc < (c ? .015 : .22)) continue;
       const w = Math.exp(y[k + 2]) * s / r, h = Math.exp(y[k + 3]) * s / r;
-      out[c].push([(y[k] + gx) * s / r - w / 2, (y[k + 1] + gy) * s / r - h / 2, w, h, sc, c]);
+      out[c].push([(y[k] + gx) * s / r - w / 2, (y[k + 1] + gy) * s / r - h / 2 + y0, w, h, sc, c]);
     }
   }
   return [...nms(out[0], .6), ...nms(out[1], .2)];
@@ -212,8 +218,8 @@ function pyr(L, H) {
   return p;
 }
 const bil = (I, x, y) => { if (x < 0 || y < 0 || x >= I.w - 1 || y >= I.h - 1) return NaN; const a = x | 0, b = y | 0, u = x - a, v = y - b, i = b * I.w + a, q = I.a; return (q[i] * (1 - u) + q[i + 1] * u) * (1 - v) + (q[i + I.w] * (1 - u) + q[i + I.w + 1] * u) * v; };
-function motion(L, H, ps) {
-  const P = pyr(L, H), old = prev; prev = { P, ps, H }; const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+function motion(L, H) {
+  const P = pyr(L, H), old = prev; prev = { P, ps: [], H }; const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   if (!old || old.H !== H) return { M: I3, cut: !!old };
   // translation globale à basse résolution
   const A = old.P[3], B = P[3]; let bs = 1e9, tx = 0, ty = 0, s0 = 0;

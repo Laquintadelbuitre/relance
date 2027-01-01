@@ -38,6 +38,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <button id="x-play">Tableau des joueurs<small>CSV pour Excel ou Numbers</small></button>
     <button id="x-ev">Actions<small>CSV : frappes, buts, centres, passes, récupérations</small></button>
     <button id="x-seq">Séquences de possession<small>CSV : durée, passes et joueurs de chaque séquence</small></button>
+    <button id="x-ph">Phases de jeu<small>CSV : équipe, phase, début, fin, durée</small></button>
     <button id="x-pos">Positions<small>CSV, joueurs et ballon à chaque instant</small></button>
     <button id="x-png">Image du terrain<small>PNG de la vue affichée dans le bilan</small></button>
     <button id="x-proj">Projet<small>Pour reprendre l'analyse plus tard</small></button>
@@ -65,16 +66,16 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 #left{display:flex;flex-direction:column;min-height:0;min-width:0}
 #duo{flex:1;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:2px;min-height:160px;background:var(--line)}#duo[data-m=v]{grid-template-columns:minmax(0,1fr)}#duo[data-m="3"]{grid-template-columns:minmax(0,1fr)}#duo[data-m=v] #sc,#duo[data-m="3"] #stage{display:none}#sc{position:relative;background:#151814;overflow:hidden;touch-action:none}#c3{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 #sc-top{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap}#sc-top select{width:auto;max-width:170px;padding:5px 8px;background:#0e0f0dd9}#sc-inf{position:absolute;left:10px;bottom:10px;background:#0e0f0dd9;border-radius:7px;padding:6px 10px}#sc-inf:empty{display:none}#sc-no{position:absolute;inset:auto 0 0 0;margin:auto;width:min(330px,88%);bottom:22%;background:var(--pan);border-radius:10px;padding:16px;display:grid;gap:10px}
-#live{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.6fr;gap:1px;background:var(--line);border-top:1px solid var(--line);flex:none}#live>div{background:var(--pan);padding:7px 12px;display:grid;gap:3px;align-content:start}#live b{font:600 21px/1.15 "Barlow Semi Condensed",Barlow,sans-serif}#live .poss{height:9px;border-radius:3px}#live .poss span{padding:0;min-width:0}
+#live{display:grid;grid-template-columns:1.25fr .8fr .95fr 1.25fr 1.5fr;gap:1px;background:var(--line);border-top:1px solid var(--line);flex:none}#live>div{background:var(--pan);padding:7px 12px;display:grid;gap:3px;align-content:start}#live b{font:600 21px/1.15 "Barlow Semi Condensed",Barlow,sans-serif}#live .poss{height:9px;border-radius:3px}#live .poss span{padding:0;min-width:0}
 #act{position:absolute;left:12px;bottom:12px;background:#0e0f0de0;border-radius:8px;padding:6px 14px;font:600 24px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;pointer-events:none}#act:empty{display:none}
 #stage{position:relative;background:#0e0f0d;overflow:hidden;min-height:160px;touch-action:none}#stage canvas{position:absolute;inset:0;width:100%;height:100%}
 #vid,#vid2{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
 #hint{position:absolute;left:12px;top:12px;background:#0e0f0dd9;border-radius:7px;padding:7px 12px;max-width:min(560px,80%)}#hint:empty{display:none}
 #zoomer{position:absolute;right:12px;bottom:12px;display:flex;gap:4px}#zoomer button{padding:5px 11px}
 #trans{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--pan);border-top:1px solid var(--line);flex-wrap:wrap}#trans .num{font-size:17px;margin:0 8px;min-width:108px}
-#play{width:76px}#tl{display:block;width:100%;height:118px;background:var(--pan);cursor:pointer;touch-action:none;flex:none}
+#play{width:76px}#tl{display:block;width:100%;height:166px;background:var(--pan);cursor:pointer;touch-action:none;flex:none}
 #side{background:var(--pan);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-#tabs{display:flex;border-bottom:1px solid var(--line);flex:none}#tabs button{font-size:13.5px;flex:1;background:none;border-radius:0;padding:12px 2px;color:var(--dim)}#tabs button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -3px var(--act)}
+#tabs{display:flex;border-bottom:1px solid var(--line);flex:none}#tabs button{font-size:12.8px;letter-spacing:-.01em;flex:1;background:none;border-radius:0;padding:12px 2px;color:var(--dim)}#tabs button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -3px var(--act)}
 .pane{overflow:auto;padding:14px;flex:1;display:flex;flex-direction:column;gap:12px}
 @media(max-width:860px){#duo{flex:none;grid-template-columns:minmax(0,1fr)}#sc{aspect-ratio:4/3}#live{grid-template-columns:1fr 1fr}body{height:auto;min-height:100vh;overflow:auto}#seq{grid-template-columns:minmax(0,1fr)}#stage{flex:none;aspect-ratio:16/9}#side{border-left:0}.pane{max-height:none}}
 </style>
@@ -94,7 +95,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <canvas id="tl" aria-label="Frise : possession, touches et ballon"></canvas>
   </div>
   <aside id="side">
-    <div id="tabs"><button data-t="an" aria-pressed="true">Analyse</button><button data-t="jo">Joueurs</button><button data-t="pa">Passes</button><button data-t="ba">Ballon</button><button data-t="te">Terrain</button><button data-t="ac">Actions</button></div>
+    <div id="tabs"><button data-t="an" aria-pressed="true">Analyse</button><button data-t="jo">Joueurs</button><button data-t="pa">Passes</button><button data-t="ph">Phases</button><button data-t="ba">Ballon</button><button data-t="te">Terrain</button><button data-t="ac">Actions</button></div>
 
 <style>
 #prog{height:8px;border-radius:4px;background:#181a17;overflow:hidden}#prog i{display:block;height:100%;width:0;background:var(--act)}
@@ -106,7 +107,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <section class="pane" id="p-an">
       <div id="an-set" style="display:grid;gap:12px"><h2>Analyser la séquence</h2>
         <div class="two"><label class="lab sm">Début<input id="r-a" inputmode="numeric"></label><label class="lab sm">Fin<input id="r-b" inputmode="numeric"></label></div>
-        <label class="lab sm">Qualité<select id="q"><option value="precise">Précise (joueurs petits à l'image)</option><option value="fast">Rapide (premier aperçu)</option></select></label>
+        <label class="lab sm">Qualité<select id="q"><option value="auto">Équilibrée, conseillée</option><option value="precise">Précise, deux fois plus longue</option><option value="fast">Rapide, pour un premier aperçu</option></select></label>
         <label class="lab sm">Images analysées par seconde<select id="fps"><option value="5">5, plus rapide</option><option value="8" selected>8, conseillé</option><option value="12">12, meilleur suivi du ballon</option></select></label>
         <button class="go" id="run">Lancer l'analyse</button></div>
       <div id="an-run" hidden style="display:grid;gap:10px"><h2 id="run-t">Préparation</h2><div id="prog"><i></i></div><p class="sm dim" id="run-d"></p><button id="stop">Arrêter et garder ce qui est analysé</button></div>
@@ -126,6 +127,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     </section>
 
     <section class="pane" id="p-pa" hidden></section>
+    <section class="pane" id="p-ph" hidden></section>
     <section class="pane" id="p-ba" hidden></section>
     <section class="pane" id="p-ac" hidden></section>
 
@@ -150,6 +152,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 #rtab{grid-column:1/-1;border-top:1px solid var(--line)}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--dim);font-size:13.5px;cursor:pointer;white-space:nowrap}th:first-child,td:first-child{text-align:left}tbody tr{cursor:pointer}tbody tr:hover{background:var(--pan)}tbody tr.on{background:var(--up)}.scroll{overflow-x:auto}
 #maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}#maps button{padding:8px;display:grid;gap:6px;text-align:left}#maps svg{width:100%;display:block;border-radius:4px}
+.tags{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tags button{display:flex;gap:8px;align-items:center;text-align:left;white-space:normal;padding:7px 9px;font-size:13.5px;line-height:1.2}.tags i,.phr i{width:11px;height:11px;border-radius:3px;flex:none}.phr{display:grid;gap:8px;padding:8px 10px;border-radius:8px;background:none}.phr.on{background:var(--up)}.phr>.row:first-child>button:first-child{display:flex;gap:8px;align-items:center;background:none;padding:2px 0;text-align:left;white-space:normal;flex:1}
 .sq{background:var(--up);border-radius:8px;padding:10px 12px;display:grid;gap:8px;border-left:0}.chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px 3px}.chain button{padding:2px;border-radius:7px;background:none}.chain button[aria-pressed=true]{outline:2px solid var(--ball)}.chain i{font-style:normal;color:var(--dim)}.sq select{padding:5px 8px}
 .ac{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:6px;align-items:center}.ac select{padding:4px 6px}
 .chg{display:grid;grid-template-columns:52px 1fr auto;gap:8px;padding:6px 8px;background:none;text-align:left;width:100%;white-space:normal}
