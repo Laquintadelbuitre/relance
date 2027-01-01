@@ -4,6 +4,7 @@ import * as K from './camera.js';
 import * as G3 from './scene.js';
 import { TYPES, detect, sprints } from './actions.js';
 import { PH, SHOWN, autoPhases, putPhase } from './phases.js';
+import { initMatch } from './match.js';
 const $ = id => document.getElementById(id), W = 1280, OTHER = '#9aa093';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = (v, d = 0) => Number(v).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -58,14 +59,14 @@ function idb(op, k, v) { return new Promise(r => { try { const q = indexedDB.ope
 function pack() {
   const total = P.lines.reduce((s, l) => s + l.length, 0), all = new Int16Array(total); let o = 0; for (const l of P.lines) { all.set(l, o); o += l.length; } const by = new Uint8Array(all.buffer); let s = ''; for (let i = 0; i < by.length; i += 32768) s += String.fromCharCode(...by.subarray(i, i + 32768));
   const { teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, fps, t0, n, cam, cuts, dets, cand, off } = P;
-  return JSON.stringify({ app: 'relance', v: 1, video: file, teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, fps, t0, n, cuts, dets, cand, off: P.off, cam: cam.map(m => m.map(v => +v.toPrecision(7))), ll: P.lines.map(l => l.length), lb: btoa(s), tracks: P.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((b, j) => b ? P.dets[t.s + j].indexOf(b) : -1) })) });
+  return JSON.stringify({ app: 'relance', v: 1, video: file, teams, players, manual, ballKeys, calib, edits, dead, radius, useAuto, pitch, acts, snap, sprint, phases, types, sig: P.sig, tmap: P.tmap, fps, t0, n, cuts, dets, cand, off: P.off, cam: cam.map(m => m.map(v => +v.toPrecision(7))), ll: P.lines.map(l => l.length), lb: btoa(s), tracks: P.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((b, j) => b ? P.dets[t.s + j].indexOf(b) : -1) })) });
 }
 function unpack(j) {
   const s = atob(j.lb), by = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) by[i] = s.charCodeAt(i); const all = new Int16Array(by.buffer); let o = 0; const lines = j.ll.map(l => all.slice(o, o += l));
   for (const t of j.teams) if (!/^#[0-9a-f]{6}$/i.test(t.color)) t.color = OTHER;
   return { ...j, lines, tracks: j.tracks.map(t => ({ s: t.s, pid: t.pid, b: t.b.map((k, i) => k < 0 ? null : j.dets[t.s + i][k]) })) };
 }
-let sv; const autosave = () => { clearTimeout(sv); sv = setTimeout(() => { if (P && file) idb('put', key(), pack()); }, 1200); };
+let sv; const autosave = () => { clearTimeout(sv); sv = setTimeout(() => { if (P && file) { idb('put', key(), pack()); MT.sums(); } }, 1200); };
 function setProject(p) {
   P = p; const hs = P.dets.map(d => { const v = d.map(b => b[3]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : 0; }), all = hs.filter(Boolean).sort((a, b) => a - b), m = all[all.length >> 1] || Hh * .08; P.hAt = i => hs[i] || m; P.acts ||= []; P.sprint ||= 25; P.complete = K.complete; $('te-snap').checked = P.snap !== false;
   M = C.pitchModel(...P.pitch); $('pl').value = P.pitch[0]; $('pw').value = P.pitch[1]; R = null; recompute('all'); render();
@@ -87,12 +88,12 @@ function recompute(w) {
 
 // ---------- Analyse ----------
 let worker = null, wMode = '';
-const SIZE = {'moteur.bin': 7103167, 'modele-precis.onnx': 17882138, 'modele-rapide.onnx': 10077434};
+const SIZE = {'moteur.bin': 7103167, 'modele-precis.onnx': 17882138, 'modele-rapide.onnx': 10077434, 'modele-numeros.onnx': 12300000};
 async function grab(f, cb) { const r = await fetch('./' + f); if (!r.ok) throw Error('Fichier du moteur introuvable'); const rd = r.body.getReader(), ch = []; let n = 0; for (; ;) { const { done, value } = await rd.read(); if (done) break; ch.push(value); n += value.length; cb(Math.min(1, n / SIZE[f])); } const o = new Uint8Array(n); n = 0; for (const c of ch) { o.set(c, n); n += c.length; } return o; }
 const ask = (m, tr) => new Promise((r, j) => { worker.onmessage = e => e.data.type === 'error' ? j(Error(e.data.message)) : r(e.data); worker.onerror = e => j(Error(e.message || 'Le moteur ne démarre pas')); worker.postMessage(m, tr || []); });
 const prog = (f, t, d) => { $('prog').firstElementChild.style.width = f * 100 + '%'; if (t) $('run-t').textContent = t; if (d !== undefined) $('run-d').textContent = d; };
 const seek2 = t => new Promise((r, j) => { const to = setTimeout(() => j(Error('La lecture de la vidéo est bloquée')), 20000); vid2.onseeked = () => { clearTimeout(to); r(); }; vid2.currentTime = t; });
-$('run').onclick = async () => {
+$('run').onclick = () => run(); async function run() {
   const a = parseT($('r-a').value), b = parseT($('r-b').value); if (!(a >= 0 && b > a + .5)) { $('an-err').textContent = 'Indiquez un début et une fin, par exemple 0:12 et 0:45.'; return; }
   $('an-err').textContent = ''; const fps = +$('fps').value, end = Math.min(b, vid.duration - .05), n = Math.floor((end - a) * fps) + 1, q = $('q').value; vid.pause(); setBusy(true); stopRun = false; mode = null; $('an-set').hidden = $('an-res').hidden = true; $('an-run').hidden = false; const F = [];
   try {
@@ -116,9 +117,9 @@ $('run').onclick = async () => {
     if (F.length < 4) throw Error('Pas assez d\'images analysées');
     prog(1, 'Construction des trajectoires', ''); await new Promise(r => setTimeout(r, 30)); build(F, a, fps); prog(1, 'Calage automatique du terrain', 'Recherche des lignes sur chaque plan.'); await new Promise(r => setTimeout(r, 30)); const okc = await autoCal(true); if (okc) keepers(); toast(okc ? 'Analyse terminée, terrain calé.' : 'Analyse terminée. Terrain à caler à la main.');
   } catch (e) { console.error(e); if (!/Pas assez/.test(e.message)) { worker?.terminate(); wMode = ''; } $('an-err').textContent = "L'analyse s'est arrêtée : " + e.message + '. Relancez-la, au besoin en qualité « Rapide ».'; $('an-set').hidden = false; }
-  live?.img?.close(); live = null; setBusy(false); $('an-run').hidden = true; render(); if (P) go(0);
-};
-$('stop').onclick = () => { stopRun = true; };
+  live?.img?.close(); live = null; setBusy(false); $('an-run').hidden = true; render(); if (P) { go(0); await MT.analysed(stopRun); }
+}
+$('stop').onclick = () => { stopRun = true; MT.stop(); };
 const labHex = c => { const y = (c[0] + 16) / 116, x = c[1] / 500 + y, z = y - c[2] / 200, f = t => t > .2069 ? t ** 3 : (t - 16 / 116) / 7.787, X = f(x) * .9505, Y = f(y), K = f(z) * 1.089, g = v => { v = Math.max(0, Math.min(1, v)); v = v > .0031308 ? 1.055 * v ** (1 / 2.4) - .055 : 12.92 * v; return Math.round(v * 255).toString(16).padStart(2, '0'); }; return '#' + g(3.2406 * X - 1.5372 * Y - .4986 * K) + g(-.9689 * X + 1.8758 * Y + .0415 * K) + g(.0557 * X - .204 * Y + 1.057 * K); };
 export function build(F, t0, fps) {
   const cam = F.map(f => f.M), cut0 = F.map((f, i) => !!f.cut && i > 0), skip = F.map(f => !!f.skip), off = C.closeUps(F.map((f, i) => f.skip ? (F[i - 1] && !cut0[i] ? F[i - 1] : F[i + 1] || f).persons : f.persons), cut0, Hh, fps);
@@ -133,7 +134,7 @@ export function build(F, t0, fps) {
 // un « Autre » qui reste devant un but est le gardien de l'équipe qui le défend
 function keepers() {
   if (!R.cal || P.teams[0].dir === undefined) return; let ch = false;
-  for (const g of [0, M.L]) { const tm = P.teams.findIndex((t, k) => (t.dir ?? (k ? -1 : 1)) > 0 ? g === 0 : g === M.L); let best = null; for (const r of R.rows) { const f = R.field.get(r.p.id).filter(Boolean); if (r.p.team !== 2 || f.length < P.fps * 2) continue; const inb = f.filter(q => Math.abs(q[0] - g) < 14 && Math.abs(q[1] - M.l / 2) < 13 && q[0] > -1.5 && q[0] < M.L + 1.5).length / f.length; if (inb > .85 && (!best || f.length > best[0])) best = [f.length, r.p]; } if (best && tm >= 0) { best[1].team = tm; best[1].num = nextNum(tm); best[1].name = 'Gardien'; ch = true; } }
+  for (const g of [0, M.L]) { const tm = P.teams.findIndex((t, k) => (t.dir ?? (k ? -1 : 1)) > 0 ? g === 0 : g === M.L); let best = null; for (const r of R.rows) { const f = R.field.get(r.p.id).filter(Boolean); if (r.p.team !== 2 || f.length < P.fps * 2) continue; const inb = f.filter(q => Math.abs(q[0] - g) < 18 && Math.abs(q[1] - M.l / 2) < 13 && q[0] > -1.5 && q[0] < M.L + 1.5).length / f.length; if (inb > .85 && (!best || f.length > best[0])) best = [f.length, r.p]; } if (best && tm >= 0) { best[1].team = tm; best[1].num = nextNum(tm); best[1].name = 'Gardien'; ch = true; } }
   if (ch) { recompute('all'); render(); autosave(); }
 }
 
@@ -301,7 +302,7 @@ function cutAt(id, i) { return P.tracks.flatMap(t => { if (t.pid !== id || t.s >
 const newId = () => Math.max(0, ...P.players.map(p => p.id)) + 1, nextNum = t => { const u = new Set(P.players.filter(p => p.team === t).map(p => +p.num)); let k = 1; while (u.has(k)) k++; return k; };
 function merge(a, b) { edit('pos', () => { P.tracks = P.tracks.map(t => t.pid === b ? { ...t, pid: a } : t); if (P.manual[b]) { P.manual[a] = { ...P.manual[b], ...P.manual[a] }; delete P.manual[b]; } P.edits = P.edits.map(e => e.pid === b ? { ...e, pid: a } : e); P.players = P.players.filter(p => p.id !== b); sel = a; }); toast('Joueurs réunis.'); }
 function moveManual(from, to, i) { const A = P.manual[from] || {}, keep = {}, mv = {}; for (const [k, v] of Object.entries(A)) (+k >= i ? mv : keep)[k] = v; return [keep, mv]; }
-function split(id) { const i = cur(), p = pl(id); edit('pos', () => { P.tracks = cutAt(id, i); const n = newId(); P.players.push({ id: n, num: nextNum(p.team), name: '', team: p.team }); P.tracks = P.tracks.map(t => t.pid === id && t.s >= i ? { ...t, pid: n } : t); const [k, m] = moveManual(id, n, i); P.manual[id] = k; P.manual[n] = m; P.edits = P.edits.map(e => e.pid === id && e.i >= i ? { ...e, pid: n } : e); sel = n; }); toast('Joueur séparé à partir de cette image.'); }
+function split(id, at, cb) { const i = at ?? cur(), p = pl(id); edit('pos', () => { P.tracks = cutAt(id, i); const n = newId(); P.players.push({ id: n, num: nextNum(p.team), name: '', team: p.team }); cb?.(n); P.tracks = P.tracks.map(t => t.pid === id && t.s >= i ? { ...t, pid: n } : t); const [k, m] = moveManual(id, n, i); P.manual[id] = k; P.manual[n] = m; P.edits = P.edits.map(e => e.pid === id && e.i >= i ? { ...e, pid: n } : e); sel = n; }); toast('Joueur séparé à partir de cette image.'); }
 function swap(a, b) { const i = cur(); edit('pos', () => { P.tracks = cutAt(a, i); P.tracks = cutAt(b, i); P.tracks = P.tracks.map(t => t.s < i ? t : t.pid === a ? { ...t, pid: b } : t.pid === b ? { ...t, pid: a } : t); const [ka, ma] = moveManual(a, b, i), [kb, mb] = moveManual(b, a, i); P.manual[a] = { ...ka, ...mb }; P.manual[b] = { ...kb, ...ma }; P.edits = P.edits.map(e => e.i < i ? e : e.pid === a ? { ...e, pid: b } : e.pid === b ? { ...e, pid: a } : e); }); toast('Identités échangées à partir de cette image.'); }
 function suggestions(id) {
   const p = pl(id), o = R.pos.get(id), first = o.k.findIndex(Boolean); let last = -1; o.k.forEach((v, i) => v && (last = i)); if (first < 0) return []; const out = [];
@@ -312,6 +313,7 @@ function suggestions(id) {
 const opts = (f, s) => P.players.filter(f).sort((a, b) => a.team - b.team || a.num - b.num).map(p => `<option value="${p.id}"${p.id === s ? ' selected' : ''}>${esc(nameOf(p))}${p.team < 2 ? ' (' + esc(P.teams[p.team].name) + ')' : ''}</option>`).join('');
 const shirt = p => `<span class="sh" style="background:${colOf(p)};color:${on(colOf(p))}">${esc(p.num)}</span>`;
 function paneJo() {
+  MT.panel();
   if (!P) { $('insp').hidden = true; $('roster').innerHTML = '<p class="dim">Les joueurs apparaîtront ici après l\'analyse.</p>'; return; }
   const p = pl(sel); $('insp').hidden = !p;
   if (p) {
@@ -321,9 +323,11 @@ function paneJo() {
       <label class="lab sm">Équipe<select id="i-team">${[P.teams[0].name, P.teams[1].name, 'Autre (arbitre, banc…)'].map((n, k) => `<option value="${k}"${k === p.team ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <p class="sm">${p.team < 2 ? `${r.touches} ballon${r.touches > 1 ? 's' : ''} touché${r.touches > 1 ? 's' : ''}, ` : ''}suivi ${nf(r.seen, 1)} s${r.dist !== null ? `, ${nf(r.dist)} m parcourus, max ${nf(r.vmax, 1)} km/h, ${r.nspr} sprint${r.nspr > 1 ? 's' : ''}` : ''}</p>
       ${sg.length ? `<div class="lab"><span class="sm dim">Sans doute la même personne :</span>${sg.map(s => `<button data-a="merge" data-id="${s[1].id}" style="text-align:left;background:#444a3f">Réunir avec ${esc(nameOf(s[1]))} <span class="dim sm">${s[3]} ${nf(s[2], 1)} s ${s[3] === 'réapparaît' ? 'après' : 'avant'}</span></button>`).join('')}</div>` : ''}
+      ${MT.inspect(p)}
       <div class="row wrap"><button data-a="pick" style="background:#444a3f">Réunir avec…</button><button data-a="split" style="background:#444a3f">Séparer ici</button><button data-a="place" style="background:#444a3f">Suivre à la main</button><button data-a="del" style="background:#444a3f">Supprimer</button></div>
       <label class="lab sm">Identités inversées à partir d'ici ?<select id="i-swap"><option value="">Échanger avec…</option>${opts(q => q.id !== p.id)}</select></label>`;
     const I = $('insp'); I.querySelectorAll('[data-a]').forEach(b => b.onclick = () => ({ close: () => pick(null), merge: () => merge(p.id, +b.dataset.id), pick: () => setMode('merge'), split: () => split(p.id), place: () => setMode('place:' + p.id), del: () => edit('pos', () => { P.players = P.players.filter(q => q.id !== p.id); P.tracks = P.tracks.filter(t => t.pid !== p.id); delete P.manual[p.id]; sel = null; }) })[b.dataset.a]());
+    const un = I.querySelector('[data-unref]'); if (un) un.onclick = () => MT.unref(p.id);
     $('i-num').onchange = e => { const v = e.target.value.trim().slice(0, 4); if (v) edit('ev', () => pl(p.id).num = v); }; $('i-name').onchange = e => edit('ev', () => pl(p.id).name = e.target.value.trim().slice(0, 40)); $('i-team').onchange = e => edit('ev', () => { const q = pl(p.id); q.team = +e.target.value; }); $('i-swap').onchange = e => e.target.value && swap(p.id, +e.target.value);
   }
   const grp = [0, 1, 2].map(t => R.rows.filter(r => r.p.team === t).sort((a, b) => b.seen - a.seen)), dur = P.n / P.fps, small = r => r.seen < Math.min(3, dur * .2) && !r.p.name && r.p.id !== sel;
@@ -482,8 +486,8 @@ function field() {
 function render() { if (R) R.stamp = (render.c = (render.c || 0) + 1); $('undo').disabled = !undo.length; $('exp-b').disabled = !P || busy; for (const id of ['m-ball', 'm-touch', 'm-dead']) $(id).disabled = !P; $('v-res').disabled = !P; $('z-auto').disabled = !P; for (const b of ['te-auto', 'te-flip']) if (!calW) $(b).disabled = !P; paneAn(); if (tab === 'jo') paneJo(); if (tab === 'ba') paneBa(); if (tab === 'pa') panePa(); if (tab === 'ph') panePh(); if (tab === 'te') teNow(); if (tab === 'ac') paneAc(); if (view === 'res') paneRes(); liveNow(); }
 function setTab(t) { tab = t; setMode(null); document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); for (const k of ['an', 'jo', 'pa', 'ph', 'ba', 'te', 'ac']) $('p-' + k).hidden = k !== t; render(); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (!busy) setTab(b.dataset.t); });
-function setView(v) { if (!file) return; view = v; vid.pause(); $('seq').hidden = v !== 'seq'; $('res').hidden = v !== 'res'; $('v-seq').setAttribute('aria-pressed', v === 'seq'); $('v-res').setAttribute('aria-pressed', v === 'res'); lastDraw = ''; render(); }
-$('v-seq').onclick = () => setView('seq'); $('v-res').onclick = () => P && !busy && setView('res');
+function setView(v) { if (v !== 'mat' && !file) return; if (v === 'mat' && busy) return; view = v; vid.pause(); $('mat').hidden = v !== 'mat'; $('start').hidden = true; $('v-mat').setAttribute('aria-pressed', v === 'mat'); if (v === 'mat') setTimeout(() => MT.render()); $('seq').hidden = v !== 'seq'; $('res').hidden = v !== 'res'; $('v-seq').setAttribute('aria-pressed', v === 'seq'); $('v-res').setAttribute('aria-pressed', v === 'res'); lastDraw = ''; render(); }
+$('v-mat').onclick = () => setView('mat'); $('v-seq').onclick = () => { if (!file) { $('mat').hidden = true; $('start').hidden = false; $('v-mat').setAttribute('aria-pressed', false); $('v-seq').setAttribute('aria-pressed', true); view = 'seq'; } else setView('seq'); }; $('v-res').onclick = () => P && !busy && setView('res');
 function dlg(h) { $('dlg').hidden = false; $('dlg').firstElementChild.innerHTML = h; $('dlg').querySelector('button,input')?.focus(); } function closeDlg() { $('dlg').hidden = true; }
 function ask2(t, d, ok, f) { dlg(`<h2>${t}</h2><p>${d}</p><div class="row" style="justify-content:flex-end"><button id="d-no">Annuler</button><button id="d-ok" class="go">${ok}</button></div>`); $('d-no').onclick = closeDlg; $('d-ok').onclick = () => { closeDlg(); f(); }; }
 
@@ -536,5 +540,11 @@ function minimap(g, t) { const i = Math.round((t - P.t0) * P.fps); if (i < 0 || 
 // ---------- Démarrage ----------
 // installation comme application (Chrome, Edge)
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); const b = $('inst'); b.hidden = false; b.onclick = async () => { e.prompt(); await e.userChoice; b.hidden = true; }; });
-window.relance = { keepers, build: (F, t0, fps) => build(F, t0, fps), get P() { return P; }, get R() { return R; }, pack, go, edit: (w, f) => edit(w, f) };
+const pitchOf = (pts, at, c) => { let g = ''; for (const q of pts) g += `<circle cx="${(q[0] * M.L).toFixed(1)}" cy="${(q[1] * M.l).toFixed(1)}" r="3.4" fill="#ffd84a" fill-opacity=".13"/>`; for (const q of at) g += `<circle cx="${(q[0] * M.L).toFixed(1)}" cy="${(q[1] * M.l).toFixed(1)}" r="1.3" fill="${c}" stroke="#14160f" stroke-width=".35"/>`; return `<svg viewBox="-3 -3 ${M.L + 6} ${M.l + 6}" style="width:100%;display:block;border-radius:6px;margin-top:8px">${turf()}${pitchSVG(.4)}${g}</svg>`; };
+async function engine(cb) { let x = 0, y = 0; const up = () => cb((x + y) / 2); const [gz, model] = await Promise.all([grab('moteur.bin', v => { x = v; up(); }), grab('modele-numeros.onnx', v => { y = v; up(); })]); return [new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), model]; }
+const MT = initMatch({ esc, nf, tc, on, W, idb, key, loadVideo, run: () => run(), setView, setTab, setBusy, prog, toast: s => toast(s), edit, render, ask2, dlg, closeDlg, save, csv, seek2, engine, vid2, pitch: pitchOf, autosave, splitAt: (id, i, cb) => { split(id, i, cb); },
+  select: (id, i) => { sel = id; vid.pause(); go(i); render(); }, start: l => { if (l.length) $('st-mat').textContent = `Reprendre ${l[0][1]}`; },
+  get P() { return P; }, get R() { return R; }, get M() { return M; }, get Hh() { return Hh; }, get file() { return file; }, get busy() { return busy; } });
+$('st-mat').onclick = async () => { await MT.ready; setView('mat'); };
+window.relance = { MT,  keepers, build: (F, t0, fps) => build(F, t0, fps), get P() { return P; }, get R() { return R; }, pack, go, edit: (w, f) => edit(w, f) };
 render(); draw();

@@ -1,5 +1,6 @@
 Relance utilise les composants libres suivants :
 - YOLOX (modèles yolox_s et yolox_tiny, adaptés : classes « personne » et « ballon » seulement, poids en 16 bits), Copyright Megvii Inc., licence Apache 2.0, https://github.com/Megvii-BaseDetection/YOLOX
 - ONNX Runtime Web 1.31.1, Copyright Microsoft Corporation, licence MIT, https://github.com/microsoft/onnxruntime
+- PARSeq-tiny (lecture des numéros, réentraîné pour Relance sur des numéros de synthèse), Copyright 2022 Darwin Bautista, licence Apache 2.0, https://github.com/baudm/parseq
 La séquence d'exemple est une simulation créée pour Relance.
 Polices Barlow et Barlow Semi Condensed, Copyright The Barlow Project Authors, licence SIL Open Font License 1.1, https://github.com/jpt/barlow

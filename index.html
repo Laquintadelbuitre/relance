@@ -29,7 +29,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 </style>
 <header>
   <h1>Relance</h1>
-  <div class="seg" id="views"><button id="v-seq" aria-pressed="true">Séquence</button><button id="v-res" aria-pressed="false">Bilan</button></div>
+  <div class="seg" id="views"><button id="v-mat" aria-pressed="false">Match</button><button id="v-seq" aria-pressed="true">Séquence</button><button id="v-res" aria-pressed="false">Bilan</button></div>
   <span id="fname" class="dim sm"></span><span class="sp"></span>
   <button id="undo" title="Annuler la dernière correction (⌘Z)" disabled>Annuler</button>
   <button id="imp">Importer une vidéo</button>
@@ -45,7 +45,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
   </div></div>
   <button id="open-p" class="txt">Ouvrir un projet</button>
   <button id="inst" hidden>Installer l'app</button>
-  <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-proj" accept=".json" hidden>
+  <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-proj" accept=".json" hidden><input type="file" id="f-mat" accept="video/*,.mp4,.mov,.m4v,.webm" multiple hidden><input type="file" id="f-min" accept=".json" hidden>
 </header>
 
 <style>
@@ -56,7 +56,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 <main id="start"><svg viewBox="0 0 105 68" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#fff" stroke-width=".35"><path d="M52.5 0V68M0 13.8H16.5V54.2H0M105 13.8H88.5V54.2H105M0 24.8H5.5V43.2H0M105 24.8H99.5V43.2H105"/><circle cx="52.5" cy="34" r="9.15"/></svg>
   <section id="drop"><h2>Importez une séquence de match</h2>
     <p>Relance repère les joueurs, reconnaît les deux équipes, suit le ballon et calcule possession, touches, zones et déplacements.</p>
-    <div class="row wrap"><button class="go" id="imp2">Choisir une vidéo</button><button id="demo">Voir un exemple</button><button id="open-p2" class="txt">Ouvrir un projet</button></div>
+    <div class="row wrap"><button class="go" id="imp2">Choisir une vidéo</button><button id="st-mat">Ouvrir un projet de match</button><button id="demo" class="txt">Voir un exemple</button><button id="open-p2" class="txt">Ouvrir un projet</button></div>
     <p class="dim sm">MP4, MOV ou WebM, ou déposez le fichier ici. La vidéo reste sur votre ordinateur : l'analyse se fait dans l'application.</p>
     <p class="sm" id="start-msg" role="status" style="color:var(--ball);margin-top:8px"></p>
   </section></main>
@@ -122,7 +122,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 #insp{background:var(--up);border-radius:8px;padding:12px;display:grid;gap:10px}
 </style>
     <section class="pane" id="p-jo" hidden>
-      <div id="insp" hidden></div>
+      <div id="insp" hidden></div><div id="ident" style="display:grid;gap:10px"></div>
       <div id="roster" style="display:grid;gap:12px"></div>
     </section>
 
@@ -167,10 +167,23 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 </main>
 
 <style>
+#mat{flex:1;overflow:auto;padding:18px 22px 40px;display:flex;flex-direction:column;gap:26px}.mw{display:grid;gap:12px;max-width:1240px;width:100%;margin:0 auto}
+.ttl{font:600 24px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;max-width:420px;background:none;border-color:transparent;padding-left:0}.ttl:hover,.ttl:focus{border-color:var(--line);padding-left:8px}
+.sqr{display:flex;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}.sqr:last-child{border-bottom:1px solid var(--line)}.sqr.on{background:var(--pan)}
+.duo2{display:grid;grid-template-columns:1fr 1fr;gap:26px}.duo2>div{display:grid;gap:10px;align-content:start}.rs{display:grid;gap:5px}.rp img{width:24px;height:36px;object-fit:cover;border-radius:3px;display:block}.rp{display:grid;grid-template-columns:24px 52px minmax(0,1fr) 148px auto 28px;gap:6px;align-items:center}.rp label{gap:5px;color:var(--dim)}
+.idc{background:var(--up);border-radius:8px;padding:10px;display:grid;gap:8px}.idc button:not(.txt):not(.ths){background:#444a3f}.idc .ths,.ths{display:flex;gap:4px;padding:0;background:none;flex-wrap:wrap}.idc .ths{flex-wrap:nowrap}.ths img{height:96px;border-radius:5px;display:block;min-width:0}.idc .ths img{height:auto;width:calc(25% - 3px)}
+.ids{display:flex;gap:9px;align-items:center;padding:5px 8px 5px 5px;text-align:left;white-space:normal;line-height:1.25}.ids img{width:38px;height:60px;object-fit:cover;border-radius:4px}.tagc{font-size:13px;padding:1px 8px;border-radius:5px;background:#444a3f}.tagc.ok{background:#3c7a45}.dotc{width:11px;height:11px;border-radius:50%;display:inline-block}
+.pf{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;margin-top:14px}textarea{font:inherit;color:inherit;background:#181a17;border:1px solid var(--line);border-radius:6px;padding:8px;width:100%;resize:vertical}
+@media(max-width:860px){.duo2,.pf{grid-template-columns:minmax(0,1fr)}.rp{grid-template-columns:24px 48px minmax(0,1fr) 100px}}
+</style>
+<main id="mat" hidden></main>
+
+<style>
 #dlg{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:50;padding:16px}#dlg>div{background:var(--pan);border-radius:12px;padding:22px;width:min(440px,100%);display:grid;gap:14px;max-height:90vh;overflow:auto}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--act);color:#161814;border-radius:8px;padding:10px 16px;z-index:60;max-width:90vw}#toast:empty{display:none}
 </style>
 <div id="dlg" hidden><div role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div>
+
 <script>
 // Le service worker garde l'application en mémoire (hors connexion) et autorise le calcul sur plusieurs cœurs.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
