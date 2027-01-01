@@ -43,6 +43,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <button id="x-png">Image du terrain<small>PNG de la vue affichée dans le bilan</small></button>
     <button id="x-proj">Projet<small>Pour reprendre l'analyse plus tard</small></button>
   </div></div>
+  <button id="nu" class="txt" title="Retrouver vos matchs sur tous vos appareils">Sauvegarde en ligne</button>
   <button id="open-p" class="txt">Ouvrir un projet</button>
   <button id="inst" hidden>Installer l'app</button>
   <input type="file" id="f-vid" accept="video/*,.mp4,.mov,.m4v,.webm" hidden><input type="file" id="f-duo" accept="video/*" hidden><input type="file" id="f-proj" accept=".json" hidden><input type="file" id="f-mat" accept="video/*,.mp4,.mov,.m4v,.webm" multiple hidden><input type="file" id="f-min" accept=".json" hidden>
@@ -184,7 +185,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 
 <style>
 #dlg{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:50;padding:16px}#dlg>div{background:var(--pan);border-radius:12px;padding:22px;width:min(440px,100%);display:grid;gap:14px;max-height:90vh;overflow:auto}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--act);color:#161814;border-radius:8px;padding:10px 16px;z-index:60;max-width:90vw}#toast:empty{display:none}
+img[src=""]{visibility:hidden}.ths img[src=""]{display:none}#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--act);color:#161814;border-radius:8px;padding:10px 16px;z-index:60;max-width:90vw}#toast:empty{display:none}
 </style>
 <div id="dlg" hidden><div role="dialog" aria-modal="true"></div></div><div id="toast" role="status"></div>
 
