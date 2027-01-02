@@ -76,7 +76,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
 #trans{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--pan);border-top:1px solid var(--line);flex-wrap:wrap}#trans .num{font-size:17px;margin:0 8px;min-width:108px}
 #play{width:76px}#tl{display:block;width:100%;height:166px;background:var(--pan);cursor:pointer;touch-action:none;flex:none}
 #side{background:var(--pan);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-#tabs{display:flex;border-bottom:1px solid var(--line);flex:none}#tabs button{font-size:12.8px;letter-spacing:-.01em;flex:1;background:none;border-radius:0;padding:12px 2px;color:var(--dim)}#tabs button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -3px var(--act)}
+#tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);flex:none}#tabs button{font-size:14px;background:none;border-radius:0;padding:9px 2px;color:var(--dim)}#tabs button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -3px var(--act)}
 .pane{overflow:auto;padding:14px;flex:1;display:flex;flex-direction:column;gap:12px}
 @media(max-width:860px){#duo{flex:none;grid-template-columns:minmax(0,1fr)}#sc{aspect-ratio:4/3}#live{grid-template-columns:1fr 1fr}body{height:auto;min-height:100vh;overflow:auto}#seq{grid-template-columns:minmax(0,1fr)}#stage{flex:none;aspect-ratio:16/9}#side{border-left:0}.pane{max-height:none}}
 </style>
@@ -96,7 +96,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <canvas id="tl" aria-label="Frise : possession, touches et ballon"></canvas>
   </div>
   <aside id="side">
-    <div id="tabs"><button data-t="an" aria-pressed="true">Analyse</button><button data-t="jo">Joueurs</button><button data-t="pa">Passes</button><button data-t="ph">Phases</button><button data-t="ba">Ballon</button><button data-t="te">Terrain</button><button data-t="ac">Actions</button></div>
+    <div id="tabs"><button data-t="an" aria-pressed="true">Analyse</button><button data-t="jo">Joueurs</button><button data-t="pa">Passes</button><button data-t="ph">Phases</button><button data-t="ba">Ballon</button><button data-t="de">Dessin</button><button data-t="te">Terrain</button><button data-t="ac">Actions</button></div>
 
 <style>
 #prog{height:8px;border-radius:4px;background:#181a17;overflow:hidden}#prog i{display:block;height:100%;width:0;background:var(--act)}
@@ -133,6 +133,7 @@ header h1{font-size:21px;font-weight:700}.seg{display:flex;background:#181a17;bo
     <section class="pane" id="p-pa" hidden></section>
     <section class="pane" id="p-ph" hidden></section>
     <section class="pane" id="p-ba" hidden></section>
+    <section class="pane" id="p-de" hidden></section>
     <section class="pane" id="p-ac" hidden></section>
 
 <style>#mini{width:100%;display:block;border-radius:8px}#mini circle.lm{cursor:pointer}</style>

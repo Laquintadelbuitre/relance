@@ -4,3 +4,4 @@ Relance utilise les composants libres suivants :
 - PARSeq-tiny (lecture des numéros, réentraîné pour Relance sur des numéros de synthèse), Copyright 2022 Darwin Bautista, licence Apache 2.0, https://github.com/baudm/parseq
 La séquence d'exemple est une simulation créée pour Relance.
 Polices Barlow et Barlow Semi Condensed, Copyright The Barlow Project Authors, licence SIL Open Font License 1.1, https://github.com/jpt/barlow
+- Mediabunny 1.66.8 (lecture et écriture des vidéos exportées, non modifié), Copyright Vanilagy et contributeurs, licence MPL 2.0, https://github.com/Vanilagy/mediabunny

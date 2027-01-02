@@ -21,6 +21,6 @@ Tout autre hébergement statique en HTTPS convient aussi.
 - `serveur.js` : lien facultatif avec un serveur de calcul personnel
 - `core.js`, `camera.js`, `actions.js`, `scene.js`, `calw.js` : suivi, possession, caméra, actions, 3D
 - `moteur.bin`, `modele-*.onnx` : moteur de calcul (compressé) et modèles
-- `sw.js` : fonctionnement hors connexion. Changer `relance-6` en cas de mise à jour du moteur ou des modèles.
+- `sw.js` : fonctionnement hors connexion. Changer `relance-7` en cas de mise à jour du moteur ou des modèles.
 
 Licences des composants : `licences.txt`.
