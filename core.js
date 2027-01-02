@@ -180,8 +180,17 @@ function flight(P) {
     const L = chain.length, hits = chain.filter(([t, k]) => cand[t][k][3] !== 2).length; if (hits > 1 && L >= 4) { id++; for (const [t, k] of chain) if (L > out[t][k]) { out[t][k] = L; ids[t][k] = id; } } }); }); }
   out.still = still; out.ids = ids; return out;
 }
-export function ballPath(P) { // [x,y,type] : 1 détecté, 2 estimé, 3 placé à la main
-  const { n, cam, cuts, fps, hAt } = P, keys = P.ballKeys || {}, fl = FL.get(P.cand) || FL.set(P.cand, flight(P)).get(P.cand), S = Math.max(1, Math.round(fps / 3)), nodes = [];
+// marques au sol : point de penalty, point central, ou toute tache claire qui reste au même endroit du terrain sans joueur à côté
+function marks(P) {
+  const { n, fps, cand } = P, G = cand.map((l, i) => P.Hs?.[i] ? l.map(c => c[3] === 2 ? null : ap(P.Hs[i], c[0], c[1])) : null), F = P.Hs ? P.dets.map((d, i) => P.Hs[i] ? d.map(b => ap(P.Hs[i], ...foot(b))) : []) : [], st = Math.max(1, Math.round(fps / 3)), out = cand.map(l => new Float32Array(l.length));
+  for (let i = 0; i < n; i++) if (G[i]) G[i].forEach((q, a) => { if (!q || !Number.isFinite(q[0])) return; const c = cand[i][a]; const near = F[i].some(f => Math.hypot(f[0] - q[0], f[1] - q[1]) < 2.2);
+    if (!near && P.spots?.some(z => Math.hypot(z[0] - q[0], z[1] - q[1]) < 1.3)) { out[i][a] = c[3] === 1 && c[2] > .6 ? .5 : 1.6; return; }
+    let hit = 0, tot = 0; for (let k = -12; k <= 12; k++) { const j = i + k * st; if (!k || j < 0 || j >= n || !G[j]) continue; tot++; if (G[j].some(e => e && Math.hypot(e[0] - q[0], e[1] - q[1]) < .8)) hit++; } if (tot > 8 && hit / tot > .4) out[i][a] = c[3] === 1 && c[2] > .6 ? near ? 0 : .3 : near ? .6 : 1.6; // un vrai ballon posé (coup franc, corner) est reconnu par le détecteur
+  });
+  return out;
+}
+export function ballPath(P) { // [x,y,type,porteur] : 1 détecté, 2 estimé, 3 placé à la main
+  const { n, cam, cuts, fps, hAt } = P, keys = P.ballKeys || {}, fl = FL.get(P.cand) || FL.set(P.cand, flight(P)).get(P.cand), S = Math.max(1, Math.round(fps / 3)), nodes = [], mk = marks(P);
   for (let i = 0; i < n; i++) {
     if (i in keys) { nodes.push(keys[i] ? [{ x: keys[i][0], y: keys[i][1], c: -8, t: 3 }] : []); continue; }
     nodes.push(P.cand[i].map((c, ci) => {
@@ -190,11 +199,15 @@ export function ballPath(P) { // [x,y,type] : 1 détecté, 2 estimé, 3 placé �
         const st = tot > 7 ? hit / tot : 0, s1 = t1 > 7 ? h1 / t1 : 0, by = P.dets[i].some(b => c[0] > b[0] - b[2] * .25 && c[0] < b[0] + b[2] * 1.25 && c[1] > b[1] && c[1] < b[1] + b[3] * 1.12); SC.set(c, (st > .45 ? (st - .3) * 2.2 : 0) + (c[3] === 0 && s1 > .65 ? (by ? .7 : .3) : 0));
       }
       const f = fl[i][ci], pen = SC.get(c); let sp = 0; if (P.Hs?.[i]) { const q = ap(P.Hs[i], c[0], c[1]); if (P.spots.some(z => Math.hypot(z[0] - q[0], z[1] - q[1]) < .8)) sp = .5; }
-      const net = P.nets?.[i]?.some(z => P.inside(z.q, c[0], c[1])) && !fl.still[i][ci]; const ev = c[3] === 2 && net ? (f ? .5 : .28) : c[3] === 2 ? (f ? .3 + Math.min(.4, f * .05) : -9) : c[2] + (f ? Math.min(.4, f * .06) : 0); return { x: c[0], y: c[1], c: 1 - Math.min(1.1, ev) + sp + pen, t: 1, f: f ? fl.ids[i][ci] : 0 };
+      const net = P.nets?.[i]?.some(z => P.inside(z.q, c[0], c[1])) && !fl.still[i][ci]; const ev = c[3] === 2 && net ? (f ? .5 : .28) : c[3] === 2 ? (f ? .3 + Math.min(.4, f * .05) : -9) : c[2] + (f ? Math.min(.4, f * .06) : 0); const shoe = (c[3] === 0 || c[3] === 1 && c[2] < .6) && !f && P.dets[i].some(b => c[0] > b[0] - b[2] * .12 && c[0] < b[0] + b[2] * 1.12 && c[1] > b[1] + b[3] * .5 && c[1] < b[1] + b[3] * 1.05); // dans les jambes d'un joueur, une tache claire peut être une chaussure : pas plus sûre qu'un ballon supposé
+      const co = 1 - Math.min(1.1, ev) + sp + (c[3] === 1 && c[2] > .6 && P.pos ? pen * .2 : pen) + mk[i][ci]; const alone = P.pos && c[3] !== 2 && !shoe && !mk[i][ci] && pen < .2 && !sp && !P.dets[i].some(b => c[0] > b[0] - b[2] * .2 && c[0] < b[0] + b[2] * 1.2 && c[1] > b[1] - b[3] * .1 && c[1] < b[1] + b[3] * 1.1), free = alone ? c[3] === 1 && c[2] >= .4 ? .5 : c[2] >= .42 ? .3 : 0 : 0; /* ballon vu seul sur la pelouse */ return { x: c[0], y: c[1], c: shoe ? Math.max(.9, co) : co - free - (f >= 4 && c[3] !== 2 && c[2] >= .4 && !mk[i][ci] ? .8 : 0), t: 1, shoe, since: 0, f: f ? fl.ids[i][ci] : 0 };
     }).filter(a => a.c < 3));
   }
   const MISS = .95, G = Math.round(fps * 2.5), cum = [0]; for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + (cuts[i] ? 1 : 0);
   let bestEnd = null, be = Infinity; const forced = i => i in keys && keys[i], pm = [0]; for (let i = 0; i < n; i++) pm[i + 1] = pm[i] + (i in keys && !keys[i] ? 0 : MISS);
+  // ballon caché par son porteur : il entre dans cet état quand on le voit à ses pieds, le suit, et en sort là où on le revoit
+  const carr = [], U = P.pos ? P.players.filter(p => p.team < 2 && P.pos.get(p.id)).map(p => [p.id, P.pos.get(p.id).b]) : [], back = Math.round(fps * .8), hide = g => g < fps * 2 ? .86 : g < fps * 5 ? .86 + .3 * (g - fps * 2) / (fps * 3) : 1.3;
+  const tired = (a, b, g) => a.shoe ? Math.max(0, hide((b.since || 0) + g) - .86) : 0; // des chaussures ne prouvent pas que le ballon est toujours là
   let gb = null; // meilleur nœud antérieur, pour repartir après une longue absence
   for (let i = 0; i < n; i++) {
     const h = hAt(i);
@@ -203,20 +216,27 @@ export function ballPath(P) { // [x,y,type] : 1 détecté, 2 estimé, 3 placé �
       let X = [a.x, a.y];
       for (let j = i - 1; j >= Math.max(0, i - G); j--) {
         if (cum[j] !== cum[i]) break; X = warp(cam, j + 1, j, X[0], X[1]); const g = i - j;
-        for (const b of nodes[j]) { const v = Math.hypot(b.x - X[0], (b.y - X[1]) * 1.2) / h * 1.8 * fps / g; if (v > 42 && !(a.t === 3 && b.t === 3)) continue; const c = b.v + pm[i] - pm[j + 1] + (v / 22) ** 2 * (a.f && b.f === a.f ? .2 : .9) * Math.min(g, 3) / (g > 1 ? 1.3 : 1) + (g > 1 ? .15 : 0); if (c < a.v) { a.v = c; a.p = b; } }
+        for (const b of nodes[j]) { const v = Math.hypot(b.x - X[0], (b.y - X[1]) * 1.2) / h * 1.8 * fps / g; if (v > 42 && !(a.t === 3 && b.t === 3)) continue; const c = b.v + pm[i] - pm[j + 1] + (v / 22) ** 2 * (a.f && b.f === a.f ? .2 : .9) * Math.min(g, 3) / (g > 1 ? 1.3 : 1) + (g > 1 ? .15 : 0) + tired(a, b, g); if (c < a.v) { a.v = c; a.p = b; } }
+        if (i - j <= back) for (const b of carr[j]) { const v = Math.hypot(b.x - X[0], (b.y - X[1]) * 1.2) / b.h * 1.8, sp = Math.max(0, v - .9) * fps / g; if (sp > 34) continue; const c = b.v + pm[i] - pm[j + 1] + (sp / 22) ** 2 * .9 * Math.min(g, 3) / (g > 1 ? 1.3 : 1) + .1 + (g > 1 ? .15 : 0) + tired(a, b, g); if (c < a.v) { a.v = c; a.p = b; } }
         if (forced(j)) break;
       }
-      a.v += a.c;
+      a.v += a.c; if (a.shoe) a.since = a.p ? (a.p.since || 0) + i - a.p.i : 0;
     }
+    const cr = []; if (i && !(i in keys)) for (let u = 0; u < U.length; u++) { const box = U[u][1][i]; if (!box) continue; const [fx, fy] = foot(box), H = box[3]; let bst = null, bv = Infinity, since = 0;
+      const pr = carr[i - 1].find(c => c.u === u); if (pr && !cuts[i]) { bv = pr.v + hide(pr.since + 1); bst = pr; since = pr.since + 1; }
+      for (let j = i - 1; j >= Math.max(0, i - 3); j--) { if (cum[j] !== cum[i]) break; for (const b of nodes[j]) { const q = warp(cam, j, i, b.x, b.y), dx = Math.max(0, Math.abs(q[0] - fx) - box[2] * .15), dy = q[1] > fy ? (q[1] - fy) * 2 : (fy - q[1]) * .9, d = Math.hypot(dx, dy) / H * 1.8; if (d > 1.1) continue; const c = b.v + pm[i - 1] - pm[j + 1] + hide((b.since || 0) + 1) + .4 + d * d * .5; if (c < bv) { bv = c; bst = b; since = (b.since || 0) + i - j; } } if (forced(j)) break; }
+      if (bst) cr.push({ x: fx, y: fy - H * .05, h: H, v: bv, p: bst, i, t: 2, u, since }); } carr.push(cr);
     const m = nodes[i].reduce((x, y) => !x || y.v < x.v ? y : x, null); if (m && (!gb || forced(i) || m.v < gb.v + pm[i] - pm[gb.i + 1] + MISS)) gb = m;
     if (forced(i)) gb = nodes[i][0];
   }
-  for (let i = n - 1; i >= 0; i--) { for (const a of nodes[i]) { const v = a.v + pm[n] - pm[i + 1]; if (v < be) { be = v; bestEnd = a; } } if (forced(i)) { break; } }
-  const path = Array(n).fill(null), seq = []; for (let a = bestEnd; a; a = a.p) seq.unshift(a);
+  for (let i = n - 1; i >= 0; i--) { for (const a of nodes[i]) { const v = a.v + pm[n] - pm[i + 1]; if (v < be) { be = v; bestEnd = a; } } if (i === n - 1) for (const a of carr[i]) if (a.v < be) { be = a.v; bestEnd = a; } if (forced(i)) { break; } }
+  const path = Array(n).fill(null); let seq = []; for (let a = bestEnd; a; a = a.p) seq.unshift(a);
+  // porteur supposé, jamais confirmé ensuite : on ne le garde qu'un instant
+  for (let k = 0; k < seq.length; k++) if (seq[k].u !== undefined) { let e = k; while (e + 1 < seq.length && seq[e + 1].u === seq[k].u) e++; const nx = seq[e + 1]; if (e - k > fps && (!nx || nx.i - seq[e].i > back)) for (let q = k + Math.round(fps); q <= e; q++) seq[q].no = 1; k = e; } seq = seq.filter(a => !a.no);
   // un détecté isolé, sans voisin proche dans le temps, n'est pas fiable
-  const keep = seq.filter((a, k) => a.t === 3 || (seq[k + 1] && seq[k + 1].i - a.i <= fps * .7) || (seq[k - 1] && a.i - seq[k - 1].i <= fps * .7));
+  const keep = seq.filter((a, k) => a.t === 3 || a.u !== undefined || (seq[k + 1] && seq[k + 1].i - a.i <= fps * .7) || (seq[k - 1] && a.i - seq[k - 1].i <= fps * .7));
   keep.forEach((a, k) => {
-    path[a.i] = [a.x, a.y, a.t]; const b = keep[k + 1]; if (!b) return; const g = b.i - a.i, lim = a.t === 3 && b.t === 3 ? fps * 4 : fps * 1.7; if (g < 2 || g > lim || cum[a.i] !== cum[b.i]) return; for (let q = a.i + 1; q < b.i; q++) if (q in keys) return;
+    path[a.i] = a.u === undefined ? [a.x, a.y, a.t] : [a.x, a.y, 2, U[a.u][0]]; const b = keep[k + 1]; if (!b) return; const g = b.i - a.i, lim = a.t === 3 && b.t === 3 ? fps * 4 : fps * 1.7; if (g < 2 || g > lim || cum[a.i] !== cum[b.i]) return; for (let q = a.i + 1; q < b.i; q++) if (q in keys) return;
     for (let q = a.i + 1; q < b.i; q++) { const u = (q - a.i) / g, x = warp(cam, a.i, q, a.x, a.y), y = warp(cam, b.i, q, b.x, b.y); path[q] = [x[0] * (1 - u) + y[0] * u, x[1] * (1 - u) + y[1] * u, 2]; }
   });
   return path;
@@ -294,7 +314,7 @@ export function owners(P, pos, path) {
   }
   const manual = new Set(force.keys()); for (const [i, id] of P.pins || []) if (!force.has(i) && !ban[i]?.has(id)) force.set(i, ids.indexOf(id));
   // distances ballon-pied en mètres, d'après la taille du joueur à l'image
-  for (let i = 0; i < n; i++) { const b = path[i]; if (b) ids.forEach((id, k) => { const x = pos.get(id).b[i]; if (!x) return; const f = foot(x), dx = Math.max(0, Math.abs(b[0] - f[0]) - x[2] * .2), dy = b[1] > f[1] ? (b[1] - f[1]) * 2 : (f[1] - b[1]) * .5; D[i][k] = Math.hypot(dx, dy) / x[3] * 1.8 / U; }); }
+  for (let i = 0; i < n; i++) { const b = path[i]; if (b) ids.forEach((id, k) => { const x = pos.get(id).b[i]; if (!x) return; const f = foot(x), dx = Math.max(0, Math.abs(b[0] - f[0]) - x[2] * .2), dy = b[1] > f[1] ? (b[1] - f[1]) * 2 : (f[1] - b[1]) * .5; D[i][k] = Math.hypot(dx, dy) / x[3] * 1.8 / U; if (b[3] !== undefined) D[i][k] = b[3] === id ? .1 : D[i][k] + 1; }); }
   // vitesse du ballon par rapport au sol, avant et après chaque instant ; cassure = changement brusque
   const w = Math.max(2, Math.round(fps * .25)), sure = i => path[i] && path[i][2] !== 2, vel = (a, b) => { while (a < b && !sure(a)) a++; while (b > a && !sure(b)) b--; if (b - a < Math.max(1, w * .5) || a < 0 || b >= n) return null; for (let i = a + 1; i <= b; i++) if (cuts[i]) return null; if (P.gnd) { const A = P.gnd(...path[a]), B = P.gnd(...path[b]), t = (b - a) * dt; if (Number.isFinite(A[0] + B[0])) return [(B[0] - A[0]) / t, (B[1] - A[1]) / t]; } const p = warp(cam, a, b, path[a][0], path[a][1]), h = P.hAt(b); return [(path[b][0] - p[0]) / h * 1.8 / ((b - a) * dt), (path[b][1] - p[1]) / h * 2.6 / ((b - a) * dt)]; };
   const kink = new Float32Array(n), speed = new Float32Array(n); const vb = i => { let b = i; while (b > 0 && i - b < w * 1.5 && !sure(b)) b--; for (let g = w; g <= w * 2; g++) { const v = vel(Math.max(0, b - g), b); if (v) return v; if (b - g <= 0) break; } return null; }, va = i => { let a = i; while (a < n - 1 && a - i < w * 1.5 && !sure(a)) a++; for (let g = w; g <= w * 2; g++) { const v = vel(a, Math.min(n - 1, a + g)); if (v) return v; if (a + g >= n - 1) break; } return null; }, after = Array(n).fill(null);

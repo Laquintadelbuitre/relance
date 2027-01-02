@@ -87,10 +87,10 @@ function edit(what, fn) { const s = {}; for (const k of ED) s[k] = JSON.stringif
 function doUndo() { const u = undo.pop(); if (!u || !P) return; for (const k of ED) P[k] = u[1][k] === undefined ? undefined : JSON.parse(u[1][k]); P.tracks = u[1].tracks; if (!pl(sel)) sel = null; M = C.pitchModel(...P.pitch); recompute('all'); render(); autosave(); }
 $('undo').onclick = doUndo;
 function recompute(w) {
-  const all = !R || w === 'all', pos = all || w === 'pos' ? C.positions(P) : R.pos, Hs = all || w === 'cal' ? C.calibrate(P, M, W, Hh) : R.Hs; P.Hs = Hs; P.inside = K.inside; if (all || w === 'cal') { const one = P.type === 'pano' ? K.goals(Hs[0], M, W, Hh) : null; P.nets = Hs.map(H => one || K.goals(H, M, W, Hh)); } P.gnd = P.type === 'pano' && P.pano ? camera(P.pano).ground : null; P.spots = [[M.d.pen, M.l / 2], [M.L - M.d.pen, M.l / 2], [M.L / 2, M.l / 2]]; const path = all || w === 'ball' || w === 'cal' ? P.type === 'pano' ? panoBall() : C.ballPath(P) : R.path;
+  const all = !R || w === 'all', pos = all || w === 'pos' ? C.positions(P) : R.pos, Hs = all || w === 'cal' ? C.calibrate(P, M, W, Hh) : R.Hs; P.Hs = Hs; P.pos = pos; P.inside = K.inside; if (all || w === 'cal') { const one = P.type === 'pano' ? K.goals(Hs[0], M, W, Hh) : null; P.nets = Hs.map(H => one || K.goals(H, M, W, Hh)); } P.gnd = P.type === 'pano' && P.pano ? camera(P.pano).ground : null; P.spots = [[M.d.pen, M.l / 2], [M.L - M.d.pen, M.l / 2], [M.L / 2, M.l / 2]]; const path = all || w === 'ball' || w === 'cal' ? P.type === 'pano' ? panoBall() : C.ballPath(P) : R.path;
   P.autoDead = []; R = { pos, path, Hs, ...C.summary(P, pos, path, Hs, M) }; R.cal = Hs.some(Boolean);
   camInfo();
-  if (R.cal && P.teams[0].dir === undefined) { const a = [0, 1].map(t => { let s = 0, n = 0; for (const r of R.rows) if (r.p.team === t && r.avg) { s += r.avg[0]; n++; } return n ? s / n : 0; }); const d = a[0] <= a[1] ? 1 : -1; P.teams[0].dir = d; P.teams[1].dir = -d; }
+  if (R.cal && P.teams[0].dir === undefined) { const a = [0, 1].map(t => { let s = 0, n = 0; for (const r of R.rows) if (r.p.team === t && r.avg && r.avg[1] > 1 && r.avg[1] < M.l - 3) { s += r.avg[0] * r.seen; n += r.seen; } return n ? s / n : 0; }); const d = a[0] <= a[1] ? 1 : -1; P.teams[0].dir = d; P.teams[1].dir = -d; }
   R.A = detect(P, R, M); const g = R.A.filter(a => a.type === 'but');
   if (g.length) { P.autoDead = g.map(a => { const k = R.A.find(q => q.type === 'engagement' && q.i > a.i); return [a.i + 1, Math.min(P.n - 1, k ? k.i - 1 : a.i + Math.round(P.fps * 10))]; }); const keep = { kind: R.kind, wide: R.wide, cam: R.cam, fBall: R.fBall, fImg: R.fImg, fSel: null, cal: R.cal }, A = R.A; R = { pos, path, Hs, ...C.summary(P, pos, path, Hs, M), ...keep }; const stop = i => P.autoDead.some(([a, b]) => i >= a && i <= b); const flow = a => a.auto && ['passe', 'recup', 'ratee'].includes(a.type); R.A = [...A.filter(a => !flow(a) && (!stop(a.i) || !a.auto)), ...detect(P, R, M).filter(flow)].sort((x, y) => x.i - y.i || Object.keys(TYPES).indexOf(y.type) - Object.keys(TYPES).indexOf(x.type)); }
   for (const r of R.rows) r.miss = R.A.filter(a => a.type === 'ratee' && a.pid === r.p.id).length;
@@ -429,16 +429,19 @@ function paneJo() {
 const holes = () => { const o = []; let s = -1; for (let i = 0; i <= P.n; i++) { const e = i < P.n && !P.off?.[i] && !R.path[i] && P.ballKeys[i] !== 0 && !P.dead.some(([a, b]) => i >= a && i <= b); if (e && s < 0) s = i; if (!e && s >= 0) { if (i - s > P.fps * .4) o.push([s, i - 1]); s = -1; } } return o; };
 function paneBa() {
   if (!P) { $('p-ba').innerHTML = '<p class="dim">Le suivi du ballon apparaîtra ici après l\'analyse.</p>'; return; }
+  const hid = []; { let a = -1; for (let i = 0; i <= P.n; i++) { const c = i < P.n && R.path[i]?.[3] !== undefined; if (c && a < 0) a = i; if (!c && a >= 0) { if (i - a >= P.fps * .6) hid.push([a, i - 1]); a = -1; } } }
   const h = holes(), ab = h.reduce((s, [a, b]) => s + b - a + 1, 0) / P.fps;
   $('p-ba').innerHTML = `<h2>Ballon</h2><p id="ba-now" class="sm"></p><div class="row wrap"><button id="ba-pl">Placer le ballon</button><button id="ba-no">Invisible ici</button><button id="ba-rm">Retirer ma correction</button></div>
     <p class="sm">${h.length ? `Ballon introuvable pendant ${nf(ab, 1)} s, en ${h.length} passage${h.length > 1 ? 's' : ''}.` : 'Le ballon est suivi sur toute la séquence.'}</p>${h.length ? '<button id="ba-next" class="go">Aller au prochain passage sans ballon</button>' : ''}
+    ${hid.length ? `<p class="sm">Ballon masqué pendant ${nf(hid.reduce((s, [a, b]) => s + b - a + 1, 0) / P.fps, 1)} s : Relance le suppose au pied du joueur qui l'avait, en ${hid.length} passage${hid.length > 1 ? 's' : ''}. Cercle en pointillés sur la vidéo.</p><button id="ba-hid" style="justify-self:start">Vérifier un passage supposé</button>` : ''}
     <label class="lab sm">Distance maximale entre un joueur et le ballon qu'il joue : <b id="ba-rv">${nf(P.radius, 1)} m</b><input type="range" id="ba-r" min="0.6" max="2.5" step="0.1" value="${P.radius}"></label>`;
   $('ba-pl').onclick = () => setMode('ball'); $('ba-no').onclick = () => { const i = cur(); edit('ball', () => P.ballKeys = { ...P.ballKeys, [i]: 0 }); go(i + 1); }; $('ba-rm').onclick = () => { const i = cur(); if (i in P.ballKeys) edit('ball', () => { const k = { ...P.ballKeys }; delete k[i]; P.ballKeys = k; }); else toast('Aucune correction du ballon sur cette image.'); };
   if (h.length) $('ba-next').onclick = () => { const i = cur(), n = holes().find(q => q[0] > i) || holes()[0]; go(n[0]); if (mode !== 'ball') setMode('ball'); };
+  if (hid.length) $('ba-hid').onclick = () => { const i = cur(); go((hid.find(q => q[0] > i) || hid[0])[0]); };
   $('ba-r').oninput = e => $('ba-rv').textContent = nf(e.target.value, 1) + ' m'; $('ba-r').onchange = e => edit('ev', () => P.radius = +e.target.value);
   baNow();
 }
-function baNow() { const e = $('ba-now'); if (!e || !P) return; const i = cur(), b = R.path[i]; e.textContent = i in P.ballKeys ? (P.ballKeys[i] ? 'Sur cette image : placé par vous.' : 'Sur cette image : marqué invisible.') : !b ? 'Sur cette image : introuvable.' : b[2] === 1 ? 'Sur cette image : détecté.' : 'Sur cette image : estimé entre deux détections.'; }
+function baNow() { const e = $('ba-now'); if (!e || !P) return; const i = cur(), b = R.path[i]; e.textContent = i in P.ballKeys ? (P.ballKeys[i] ? 'Sur cette image : placé par vous.' : 'Sur cette image : marqué invisible.') : !b ? 'Sur cette image : introuvable.' : b[2] === 1 ? 'Sur cette image : détecté.' : b[3] !== undefined ? 'Sur cette image : masqué, supposé au pied du joueur.' : 'Sur cette image : estimé entre deux détections.'; }
 
 // ---------- Passes et séquences ----------
 let chip = null;

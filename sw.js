@@ -1,5 +1,5 @@
 // Change ce numéro à chaque mise à jour du moteur ou des modèles.
-const V = 'relance-5', LOURD = /\.(bin|onnx|mp4|woff2|mjs)$/;
+const V = 'relance-6', LOURD = /\.(bin|onnx|mp4|woff2|mjs)$/;
 // l'interface est gardée dès l'installation ; le moteur et les modèles le sont à leur premier usage
 const LEGER = ['./', 'app.js', 'match.js', 'ident.js', 'numw.js', 'core.js', 'pano.js', 'serveur.js', 'nuage.js', 'camera.js', 'actions.js', 'scene.js', 'calw.js', 'phases.js', 'worker.js', 'ort.mjs', 'manifest.webmanifest'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => c.addAll(LEGER.map(u => new Request(u, { cache: 'reload' })))).catch(() => { })); });
