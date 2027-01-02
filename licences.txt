@@ -5,3 +5,4 @@ Relance utilise les composants libres suivants :
 La séquence d'exemple est une simulation créée pour Relance.
 Polices Barlow et Barlow Semi Condensed, Copyright The Barlow Project Authors, licence SIL Open Font License 1.1, https://github.com/jpt/barlow
 - Mediabunny 1.66.8 (lecture et écriture des vidéos exportées, non modifié), Copyright Vanilagy et contributeurs, licence MPL 2.0, https://github.com/Vanilagy/mediabunny
+- h264-mp4-encoder 2.1.0 (encodage des vidéos exportées, non modifié), Copyright (c) 2020-2026 Trevor Sundberg, licence MIT, https://github.com/TrevorSundberg/h264-mp4-encoder ; il contient du code de minih264 (CC0), d'Opus (BSD 3 clauses), de musl et wasi-libc (MIT)
